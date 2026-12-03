@@ -14,6 +14,7 @@ let PIP = godot::Color { 0.90, 0.96, 0.99, 1.0 };
 
 var owner: u64 = 1;
 var game = grid::start(1);
+var cached = grid::view_sync(game);
 
 fn center(col: i32, row: i32) -> godot::Vector2 {
     return godot::Vector2 { LEFT + (col + 0.5) * TILE, TOP + (row + 0.5) * TILE };
@@ -27,7 +28,7 @@ fn draw_board(canvas: godot::CanvasItem) {
             godot::draw_line(canvas, godot::Vector2 { at.x - 32.0, at.y }, godot::Vector2 { at.x + 32.0, at.y }, tile, 64.0);
         }
     }
-    let view = grid::view(game);
+    let view = cached.view;
     for unit, index in view.units {
         if unit.health.value <= 0 { continue; }
         let at = center(unit.cell.x, unit.cell.y);
@@ -42,7 +43,8 @@ fn draw_board(canvas: godot::CanvasItem) {
 }
 
 fn update_hud(id: u64, message: const u8[:]) {
-    let state = grid::view(game);
+    grid::sync_view(game, cached);
+    let state = cached.view;
     let label = godot::Label { godot::get_node(godot::Node { id }, "Status").id };
     let detail: const u8[:] = match state.outcome {
         Victory => "Sentries cleared. Esc to replay.",

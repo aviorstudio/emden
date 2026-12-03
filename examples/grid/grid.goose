@@ -15,7 +15,16 @@ enum Outcome { Playing, Victory, Defeat }
 struct Cell { x: i32 = 0, y: i32 = 0 }
 struct Health { value: i32 = 0 }
 struct Unit { cell: Cell, health: Health }
-struct Stores { cell: emden::Store<Cell>, health: emden::Store<Health> }
+struct Identity { index: i32 }
+struct SpawnUnit { cell: Cell, health: Health, identity: Identity }
+struct Position { cell: Cell, identity: Identity }
+struct SentryFilter { health: emden::Presence, scout: emden::Presence }
+struct Stores {
+    cell:     emden::Store<Cell>,
+    health:   emden::Store<Health>,
+    identity: emden::Store<Identity>,
+    scout:    emden::Store<bool>,
+}
 enum Edit { Despawn { entity: emden::Entity } }
 
 struct Game {
@@ -31,6 +40,12 @@ struct View {
     units:   Unit[UNIT_COUNT],
 }
 
+struct ViewSync {
+    view:          View,
+    detail_cells:  emden::ChangeCursor,
+    detail_health: emden::ChangeCursor,
+}
+
 struct Report {
     result:  Result,
     target:  i32 = 0,
@@ -39,7 +54,12 @@ struct Report {
 
 fn detail_world(owner: u64) -> emden::World<Stores> {
     return emden::world<Stores>(owner, UNIT_COUNT) {
-        Stores { emden::store<Cell>(UNIT_COUNT, UNIT_COUNT), emden::store<Health>(UNIT_COUNT, UNIT_COUNT) }
+        Stores {
+            emden::store<Cell>(UNIT_COUNT, UNIT_COUNT, 4 * UNIT_COUNT),
+            emden::store<Health>(UNIT_COUNT, UNIT_COUNT, 4 * UNIT_COUNT),
+            emden::store<Identity>(UNIT_COUNT, UNIT_COUNT),
+            emden::store<bool>(UNIT_COUNT, 1),
+        }
     };
 }
 
@@ -56,10 +76,11 @@ fn detail_spawn(game: Game&) {
         Unit { Cell { 4, 2 }, Health { 2 } },
     ];
     for unit, index in initial {
-        let spawned = emden::spawn(game.world, unit);
+        let spawned = emden::spawn(game.world, SpawnUnit { unit.cell, unit.health, Identity { index as! i32 } });
         assert(spawned.status == emden::Status.Ok);
         game.units[index] = spawned.entity;
     }
+    assert(emden::insert(game.world, game.world.stores.scout, game.units[SCOUT], true) == emden::Status.Ok);
 }
 
 fn start(owner: u64) -> Game {
@@ -78,12 +99,51 @@ fn detail_unit(game: const Game&, index: i32) -> Unit {
     return unit;
 }
 
-fn view(game: const Game&) -> View {
-    let units: Unit[UNIT_COUNT] = [detail_unit(game, 0), detail_unit(game, 1), detail_unit(game, 2)];
+fn detail_view(turn: i32, units: Unit[UNIT_COUNT]) -> View {
     let outcome = if units[SCOUT].health.value == 0 { Outcome.Defeat }
                   else if units[1].health.value == 0 && units[2].health.value == 0 { Outcome.Victory }
                   else { Outcome.Playing };
-    return View { game.turn, outcome, units };
+    return View { turn, outcome, units };
+}
+
+fn view(game: const Game&) -> View {
+    var units: Unit[UNIT_COUNT] = [Unit { Cell { .. }, Health { .. } }; UNIT_COUNT];
+    var selected = emden::select<SpawnUnit>(game.world);
+    var unit = SpawnUnit { Cell { .. }, Health { .. }, Identity { 0 } };
+    while emden::next(game.world, selected, unit).status == emden::Status.Ok {
+        units[unit.identity.index] = Unit { unit.cell, unit.health };
+    }
+    return detail_view(game.turn, units);
+}
+
+fn view_sync(game: const Game&) -> ViewSync {
+    return ViewSync { view(game), emden::changes(game.world.stores.cell), emden::changes(game.world.stores.health) };
+}
+
+fn detail_changed<T>(game: const Game&, store: const emden::Store<T>&, cursor: emden::ChangeCursor&, changed: bool[UNIT_COUNT]&) -> bool {
+    loop {
+        let result = emden::next_change(store, cursor);
+        if result.status == emden::Status.Done { return true; }
+        if result.status != emden::Status.Ok { return false; }
+        for entity, index in game.units {
+            if entity == result.change.entity { changed[index] = true; break; }
+        }
+    }
+}
+
+fn sync_view(game: const Game&, cached: ViewSync&) -> bool[UNIT_COUNT] {
+    var changed = [false; UNIT_COUNT];
+    if !detail_changed(game, game.world.stores.cell, cached.detail_cells, changed)
+        || !detail_changed(game, game.world.stores.health, cached.detail_health, changed) {
+        cached = view_sync(game);
+        return [true; UNIT_COUNT];
+    }
+    var units = cached.view.units;
+    for dirty, index in changed {
+        if dirty { units[index] = detail_unit(game, index as! i32); }
+    }
+    cached.view = detail_view(game.turn, units);
+    return changed;
 }
 
 fn detail_adjacent(a: Cell, b: Cell) -> bool { return abs(a.x - b.x) + abs(a.y - b.y) == 1; }
@@ -127,14 +187,20 @@ fn detail_flush(game: Game&) {
 }
 
 fn detail_strike(game: Game&, state: View) -> Report {
-    for index: i32 in 1..UNIT_COUNT {
-        let unit = state.units[index];
-        if unit.health.value > 0 && detail_adjacent(state.units[SCOUT].cell, unit.cell) {
-            let removed = detail_damage(game, index, unit.health);
-            return Report { result: if removed { Result.Removed } else { Result.Hit }, target: index, .. };
-        }
+    let index = detail_adjacent_sentry(game, state);
+    if index == 0 { return Report { result: Result.Missed, .. }; }
+    let removed = detail_damage(game, index, state.units[index].health);
+    return Report { result: if removed { Result.Removed } else { Result.Hit }, target: index, .. };
+}
+
+fn detail_adjacent_sentry(game: const Game&, state: View) -> i32 {
+    var selected = emden::select<Position>(game.world, SentryFilter { emden::Presence.With, emden::Presence.Without });
+    var unit = Position { Cell { .. }, Identity { 0 } };
+    var best: i32 = UNIT_COUNT;
+    while emden::next(game.world, selected, unit).status == emden::Status.Ok {
+        if detail_adjacent(state.units[SCOUT].cell, unit.cell) { best = min(best, unit.identity.index); }
     }
-    return Report { result: Result.Missed, .. };
+    return if best < UNIT_COUNT { best } else { 0 };
 }
 
 fn step(game: Game&, action: Action) -> Report {
@@ -147,13 +213,10 @@ fn step(game: Game&, action: Action) -> Report {
     };
     detail_flush(game);
     let after = view(game);
-    for index: i32 in 1..UNIT_COUNT {
-        let sentry = after.units[index];
-        if sentry.health.value > 0 && detail_adjacent(after.units[SCOUT].cell, sentry.cell) {
-            detail_damage(game, SCOUT, after.units[SCOUT].health);
-            report.counter = index;
-            break;
-        }
+    let counter = detail_adjacent_sentry(game, after);
+    if counter != 0 {
+        detail_damage(game, SCOUT, after.units[SCOUT].health);
+        report.counter = counter;
     }
     detail_flush(game);
     game.turn++;
@@ -182,7 +245,13 @@ fn detail_trace(game: Game&, action: Action, output: u8[>..]&) {
 
 fn replay(owner: u64, output: u8[>..]&) {
     var game = start(owner);
+    var cached = view_sync(game);
     let moves: Action[7] = [Action.Right, Action.Strike, Action.Strike, Action.Right, Action.Down, Action.Strike, Action.Strike];
-    for action in moves { detail_trace(game, action, output); }
+    for action, turn in moves {
+        detail_trace(game, action, output);
+        let refreshed = sync_view(game, cached);
+        if turn == 0 { assert(refreshed[SCOUT] && !refreshed[1] && !refreshed[2]); }
+        assert(cached.view == view(game));
+    }
     assert(view(game).outcome == Outcome.Victory);
 }

@@ -11,9 +11,9 @@ enum Edit {
     Drop { entity: emden::Entity },
 }
 
-fn new_world(id: u64, slots: i64, speeds: i64) -> emden::World<Schema> {
+fn new_world(id: u64, slots: i64, speeds: i64, history: i64 = 0) -> emden::World<Schema> {
     return emden::world<Schema>(id, slots) { Schema {
-        position: emden::store<Position>(slots, slots),
+        position: emden::store<Position>(slots, slots, history),
         speed:    emden::store<Speed>(slots, speeds),
     } };
 }
@@ -83,6 +83,82 @@ fn exercise_queries() {
     assert(emden::next(world, current, world.stores.speed).status == emden::Status.WrongQuery);
     assert(emden::remove(world, world.stores.position, included) == emden::Status.Ok);
     assert(emden::next(world, current, world.stores.position).status == emden::Status.Invalidated);
+}
+
+struct Label { index: i32 }
+struct SearchSchema {
+    position: emden::Store<Position>,
+    speed:    emden::Store<Speed>,
+    label:    emden::Store<Label>,
+    visible:  emden::Store<bool>,
+    hidden:   emden::Store<bool>,
+}
+struct Projection { position: Position, speed: Speed, label: Label }
+struct Filters { visible: emden::Presence, hidden: emden::Presence }
+struct MissingFilter { absent: emden::Presence }
+
+fn exercise_selection() {
+    var world = emden::world<SearchSchema>(10, 4) {
+        SearchSchema { emden::store<Position>(4, 4), emden::store<Speed>(4, 4), emden::store<Label>(4, 4),
+            emden::store<bool>(4, 4), emden::store<bool>(4, 4) }
+    };
+    let expected = Projection { Position { 10 }, Speed { 2 }, Label { 1 } };
+    let matches = emden::spawn(world, expected).entity;
+    let excluded = emden::spawn(world, expected).entity;
+    emden::spawn(world, expected);
+    emden::spawn(world, Bundle { Position { 30 }, Speed { 3 } });
+    assert(emden::insert(world, world.stores.visible, matches, true) == emden::Status.Ok);
+    assert(emden::insert(world, world.stores.visible, excluded, true) == emden::Status.Ok);
+    assert(emden::insert(world, world.stores.hidden, excluded, true) == emden::Status.Ok);
+
+    var selected = emden::select<Projection>(world, Filters { emden::Presence.With, emden::Presence.Without });
+    var result = Projection { Position { -1 }, Speed { -1 }, Label { -1 } };
+    let match_result = emden::next(world, selected, result);
+    assert(match_result.status == emden::Status.Ok && match_result.entity == matches && result == expected);
+    assert(emden::next(world, selected, result).status == emden::Status.Done && result == expected);
+    var unfiltered = emden::select<Projection>(world);
+    var count = 0;
+    while emden::next(world, unfiltered, result).status == emden::Status.Ok { count++; }
+    assert(count == 3);
+    var invalid = emden::select<Projection>(world, MissingFilter { emden::Presence.Without });
+    assert(emden::next(world, invalid, result).status == emden::Status.WrongQuery);
+    assert(emden::despawn(world, matches) == emden::Status.Ok);
+    assert(emden::next(world, selected, result).status == emden::Status.Invalidated);
+    assert(emden::reset(world, 11) == emden::Status.Ok);
+    assert(emden::next(world, unfiltered, result).status == emden::Status.WrongWorld);
+}
+
+fn exercise_changes() {
+    var world = new_world(10, 1, 1, 3);
+    var live = emden::changes(world.stores.position);
+    var slow = live;
+    var disabled = emden::changes(world.stores.speed);
+    assert(emden::next_change(world.stores.position, live).status == emden::Status.Done);
+    assert(emden::next_change(world.stores.speed, live).status == emden::Status.WrongQuery);
+    assert(emden::next_change(world.stores.speed, disabled).status == emden::Status.ChangeTrackingDisabled);
+
+    let entity = emden::spawn(world, Bundle { Position { 10 }, Speed { 1 } }).entity;
+    assert(emden::insert(world, world.stores.position, entity, Position { 99 }) == emden::Status.AlreadyPresent);
+    assert(emden::spawn(world, Bundle { Position { 20 }, Speed { 1 } }).status == emden::Status.Capacity);
+    assert(emden::replace(world, world.stores.position, entity, Position { 11 }) == emden::Status.Ok);
+    assert(emden::despawn(world, entity) == emden::Status.Ok);
+    for kind in [emden::ChangeKind.Added, emden::ChangeKind.Updated, emden::ChangeKind.Removed] {
+        let record = emden::next_change(world.stores.position, live);
+        assert(record.status == emden::Status.Ok && record.change == emden::Change { kind, entity });
+    }
+    assert(emden::next_change(world.stores.position, live).status == emden::Status.Done);
+
+    let replacement = emden::spawn(world).entity;
+    assert(replacement.slot == entity.slot && replacement != entity);
+    assert(emden::insert(world, world.stores.position, replacement, Position { 30 }) == emden::Status.Ok);
+    assert(emden::remove(world, world.stores.position, replacement) == emden::Status.Ok);
+    assert(emden::next_change(world.stores.position, slow).status == emden::Status.ChangesLost);
+    var retained = emden::changes(world.stores.position, emden::ChangeStart.Oldest);
+    assert(emden::next_change(world.stores.position, retained).change == emden::Change { emden::ChangeKind.Removed, entity });
+    assert(emden::next_change(world.stores.position, retained).change == emden::Change { emden::ChangeKind.Added, replacement });
+    assert(emden::next_change(world.stores.position, retained).change == emden::Change { emden::ChangeKind.Removed, replacement });
+    assert(emden::reset(world, 11) == emden::Status.Ok);
+    assert(emden::next_change(world.stores.position, retained).status == emden::Status.WrongWorld);
 }
 
 fn popped(item: emden::Dequeued<i32>) -> i32 {
@@ -168,6 +244,8 @@ fn exercise_model() {
 fn main() {
     exercise_identity();
     exercise_queries();
+    exercise_selection();
+    exercise_changes();
     exercise_queue();
     exercise_model();
     print("Emden core, query, FIFO, and model checks passed");

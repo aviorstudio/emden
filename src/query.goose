@@ -59,3 +59,106 @@ fn next<S, A, B>(world: const World<S>&, cursor: Query&, first: const Store<A>&,
     }
     return Outcome { status: Status.Done, .. };
 }
+
+enum Presence { With, Without }
+struct NoFilters {}
+
+// Projection and filter field names identify stores in the world schema.
+struct Selection<R, F> {
+    detail_owner:    u64,
+    detail_revision: u64,
+    detail_filters:  F,
+    detail_status:   Status = Status.Ok,
+    detail_driver:   u32    = 0,
+    detail_row:      i64    = 0,
+}
+
+fn select<R, S>(world: const World<S>&) -> Selection<R, NoFilters> {
+    return select<R>(world, NoFilters {});
+}
+
+fn select<R, S, F>(world: const World<S>&, filters: F) -> Selection<R, F> {
+    var cursor = Selection<R, F> { detail_owner: world.detail_owner, detail_revision: world.detail_revision,
+        detail_filters: filters, .. };
+    var shortest = world.detail_slots.len + 1;
+    const for <Name, Value> in fields<R> {
+        var found = false;
+        const for <StoreName, Field> in fields<S> {
+            const if Name == StoreName {
+                found = true;
+                let column .= world.stores.Field;
+                if count(column) < shortest {
+                    shortest = count(column);
+                    cursor.detail_driver = column.detail_id;
+                }
+            }
+        }
+        if !found { cursor.detail_status = Status.WrongQuery; }
+    }
+    const for <Name, Filter> in fields<F> {
+        var found = false;
+        const for <StoreName, Field> in fields<S> {
+            const if Name == StoreName {
+                found = true;
+                let column .= world.stores.Field;
+                if filters.Filter == Presence.With && count(column) < shortest {
+                    shortest = count(column);
+                    cursor.detail_driver = column.detail_id;
+                }
+            }
+        }
+        if !found { cursor.detail_status = Status.WrongQuery; }
+    }
+    return cursor;
+}
+
+let DETAIL_EMPTY_SLOTS: u32[0] = [];
+
+fn detail_selection_slots<S>(world: const World<S>&, driver: u32) -> const u32[:] {
+    const for <Name, Field> in fields<S> {
+        let column .= world.stores.Field;
+        if column.detail_id == driver { return column.detail_slots[..]; }
+    }
+    return DETAIL_EMPTY_SLOTS[..];
+}
+
+fn next<S, R, F>(world: const World<S>&, cursor: Selection<R, F>&, values: R&) -> Outcome {
+    if cursor.detail_owner != world.detail_owner { return Outcome { status: Status.WrongWorld, .. }; }
+    if cursor.detail_revision != world.detail_revision { return Outcome { status: Status.Invalidated, .. }; }
+    if cursor.detail_status != Status.Ok { return Outcome { status: cursor.detail_status, .. }; }
+    let driving = detail_selection_slots(world, cursor.detail_driver);
+    let rows = if cursor.detail_driver == 0 { world.detail_slots.len } else { driving.len };
+    while cursor.detail_row < rows {
+        let row = cursor.detail_row;
+        cursor.detail_row++;
+        let slot = if cursor.detail_driver == 0 { row as! u32 } else { driving[row] };
+        if !world.detail_slots[slot].alive { continue; }
+        var matches = true;
+        const for <Name, Value> in fields<R> {
+            const for <StoreName, Field> in fields<S> {
+                const if Name == StoreName {
+                    matches = matches && world.stores.Field.detail_sparse[slot] != DETAIL_NONE;
+                }
+            }
+        }
+        const for <Name, Filter> in fields<F> {
+            const for <StoreName, Field> in fields<S> {
+                const if Name == StoreName {
+                    let present = world.stores.Field.detail_sparse[slot] != DETAIL_NONE;
+                    matches = matches && present == (cursor.detail_filters.Filter == Presence.With);
+                }
+            }
+        }
+        if !matches { continue; }
+        const for <Name, Value> in fields<R> {
+            const for <StoreName, Field> in fields<S> {
+                const if Name == StoreName {
+                    let column .= world.stores.Field;
+                    values.Value = column.detail_values[column.detail_sparse[slot]];
+                }
+            }
+        }
+        return Outcome { status: Status.Ok, entity: detail_entity(world, slot) };
+    }
+    return Outcome { status: Status.Done, .. };
+}
