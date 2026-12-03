@@ -1,4 +1,4 @@
-<!-- Generated from private documentation source. Do not edit directly. Source SHA256: bea4d1ef24a298435089ca0687fd7225d20487dbf12b9f52ae92ca3821587187 -->
+<!-- Generated from private documentation source. Do not edit directly. Source SHA256: 721235776ed21276d23ede29957d11c60276da8038f5b3bc72b9051b8abf7791 -->
 
 # Emden
 
@@ -20,11 +20,15 @@ Define a schema with one typed store per component. Construct the world with a n
 | `spawn`, `despawn`, `is_alive`, `entity_status` | Create, free, and validate world-local entity handles. |
 | `insert`, `read`, `replace`, `remove`, `has` | Work with fixed-size component values. Reads copy into a caller-owned variable. |
 | `query`, `join`, `next` | Walk one store or their intersection. Structural changes invalidate cursors. |
+| `select<Projection>`, `next` | Copy typed values from any set of stores into a projection. Match stores by field name and apply `Presence.With` and `Presence.Without` filters. |
+| `changes`, `next_change` | Read added, updated, and removed records from an optional bounded per-store history. |
 | `queue<T>`, `enqueue`, `dequeue`, `flush` | Buffer typed commands and collect FIFO outcomes at a phase boundary. |
 
 Integer owner IDs come from the caller. Pick a fresh ID for every world that could see handles from a previous world. Keep persistent or network identities in game data. Randomly indexed pools of variable-capacity worlds require a different layout from the caller-owned worlds in this package.
 
 A spawn bundle checks entity and component capacities before writing. A command flush returns the result of each command and continues after an individual failure. If a whole game action needs atomic rejection, validate or stage it in game code. Keep component data in plain fixed-size Goose values and cross-component links in entity handles.
+
+Enable change tracking with the third argument to `store<T>`. Take a snapshot, then create one change cursor per observed store. Read through `Done` on each sync. If a cursor reports `ChangesLost` or the world resets, rebuild the snapshot and subscribe again. Records identify entity generations and carry the kind of change. Read the current component value from its store.
 
 ## Run the examples
 

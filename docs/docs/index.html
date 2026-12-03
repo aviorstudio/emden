@@ -105,13 +105,15 @@
 <section id="systems">
   <h2 id="passes">Queries and passes</h2>
   <h3 id="queries">Queries and joins</h3>
-  <p><code>query</code> visits one store. <code>join</code> visits entities in both stores and drives from the smaller column. Pass the same stores to <code>next</code>. The result is an entity on <code>Ok</code> and <code>Done</code> at the end. Use <code>has</code> to apply additional presence or exclusion filters. Order game logic by a stable game ID when the result depends on ordering.</p>
+  <p><code>query</code> visits one store. <code>join</code> visits entities in both stores and drives from the smaller column. Pass the same stores to <code>next</code>. The result is an entity on <code>Ok</code> and <code>Done</code> at the end.</p>
+  <p>For a typed selection, declare a projection struct whose field names and types match stores in the world. Call <code>select&lt;Projection&gt;(world, filters)</code>, then <code>next(world, cursor, values)</code> to copy the matching values and return the entity. Filter field names also match stores. Give each filter field a value of <code>Presence.With</code> or <code>Presence.Without</code>. Emden drives from the smallest required store. Order game logic by a stable game ID when outcomes depend on ordering.</p>
   <p>Creating or removing an entity or component invalidates active cursors. <code>replace</code> updates values while a cursor is active. Start a new cursor after applying structural edits.</p>
   <h3 id="commands">Deferred changes</h3>
   <p>Define an enum for the structural edits your game queues. Construct a bounded <code>queue&lt;Command&gt;</code> and enqueue commands during a system. Pass a named apply function to <code>flush</code> after the pass. The queue is FIFO and reports <code>Capacity</code> when full.</p>
   <p><code>flush</code> processes the commands that were pending at entry. It returns an outcome for each command and continues after a rejected command. A successful spawn returns its entity in the outcome. Commands enqueued while applying the batch stay queued for the next flush. Use separately validated or staged game actions when a whole turn must commit together.</p>
   <h3 id="host">Host integration</h3>
   <p>A game owns its tick or turn, inputs, rules, events, and player-facing view. Call its named systems in the order you need. The host supplies timing and input and decides how to render or persist the result. The Godot example keeps engine handles, input mapping, and drawing in its adapter.</p>
+  <p>Pass a positive third argument to <code>store&lt;T&gt;</code> to keep a bounded history of added, updated, and removed components. Create a <code>changes(store)</code> cursor after taking a snapshot. Read <code>next_change</code> until it reports <code>Done</code>. Rebuild the snapshot on <code>ChangesLost</code> or world reset. The grid host uses these histories to refresh cached unit views after a turn.</p>
 </section>
 <section id="examples">
   <h2 id="examples-list">Examples</h2>

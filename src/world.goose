@@ -13,6 +13,8 @@ enum Status {
     WrongQuery,
     InvalidBundle,
     Done,
+    ChangeTrackingDisabled,
+    ChangesLost,
 }
 
 struct Entity {
@@ -26,6 +28,13 @@ struct Outcome {
     entity: Entity = Entity { .. },
 }
 
+enum ChangeKind { Added, Updated, Removed }
+
+struct Change {
+    kind:   ChangeKind = ChangeKind.Added,
+    entity: Entity     = Entity { .. },
+}
+
 struct DetailSlot {
     generation: u32  = 1,
     alive:      bool = false,
@@ -33,11 +42,13 @@ struct DetailSlot {
 }
 
 struct Store<T> {
-    detail_owner:  u64 = 0,
-    detail_id:     u32 = 0,
-    detail_sparse: u32[..],
-    detail_slots:  u32[..],
-    detail_values: T[..],
+    detail_owner:      u64 = 0,
+    detail_id:         u32 = 0,
+    detail_sparse:     u32[..],
+    detail_slots:      u32[..],
+    detail_values:     T[..],
+    detail_changes:    Change[..],
+    detail_change_end: u64 = 0,
 }
 
 struct World<S> {
@@ -55,13 +66,15 @@ fn detail_sparse_index(capacity: i64) -> u32[..] {
     return index;
 }
 
-fn store<T>(entity_capacity: i64, capacity: i64) -> Store<T> {
+fn store<T>(entity_capacity: i64, capacity: i64, change_capacity: i64 = 0) -> Store<T> {
     assert(entity_capacity >= 0 && entity_capacity <= DETAIL_NONE);
     assert(capacity >= 0 && capacity <= entity_capacity);
+    assert(change_capacity >= 0);
     return Store<T> {
-        detail_sparse: detail_sparse_index(entity_capacity),
-        detail_slots:  [..capacity],
-        detail_values: [..capacity],
+        detail_sparse:  detail_sparse_index(entity_capacity),
+        detail_slots:   [..capacity],
+        detail_values:  [..capacity],
+        detail_changes: [..change_capacity],
         ..
     };
 }
@@ -105,7 +118,21 @@ fn detail_entity<S>(world: const World<S>&, slot: u32) -> Entity {
     return Entity { world.detail_owner, slot, world.detail_slots[slot].generation };
 }
 
-fn detail_remove<T>(store: Store<T>&, slot: u32) -> bool {
+fn detail_record_change<T>(store: Store<T>&, entity: Entity, kind: ChangeKind) {
+    let capacity = store.detail_changes.cap;
+    if capacity == 0 { return; }
+    let change = Change { kind, entity };
+    if store.detail_changes.len < capacity {
+        store.detail_changes.push(change);
+    } else {
+        let row = (store.detail_change_end % (capacity as u64)) as! i64;
+        store.detail_changes[row] = change;
+    }
+    store.detail_change_end++;
+}
+
+fn detail_remove<T>(store: Store<T>&, entity: Entity) -> bool {
+    let slot = entity.slot;
     let row = store.detail_sparse[slot];
     if row == DETAIL_NONE { return false; }
     let last = store.detail_slots.len - 1;
@@ -118,13 +145,15 @@ fn detail_remove<T>(store: Store<T>&, slot: u32) -> bool {
     store.detail_slots.pop();
     store.detail_values.pop();
     store.detail_sparse[slot] = DETAIL_NONE;
+    detail_record_change(store, entity, ChangeKind.Removed);
     return true;
 }
 
-fn detail_insert<T>(store: Store<T>&, slot: u32, value: T) {
-    store.detail_sparse[slot] = store.detail_slots.len as! u32;
-    store.detail_slots.push(slot);
+fn detail_insert<T>(store: Store<T>&, entity: Entity, value: T) {
+    store.detail_sparse[entity.slot] = store.detail_slots.len as! u32;
+    store.detail_slots.push(entity.slot);
     store.detail_values.push(value);
+    detail_record_change(store, entity, ChangeKind.Added);
 }
 
 fn spawn<S>(world: World<S>&) -> Outcome {
@@ -160,7 +189,7 @@ fn spawn<S, B>(world: World<S>&, bundle: B) -> Outcome {
     if result.status != Status.Ok { return result; }
     const for <Name, Value> in fields<B> {
         const for <StoreName, Column> in fields<S> {
-            const if Name == StoreName { detail_insert(world.stores.Column, result.entity.slot, bundle.Value); }
+            const if Name == StoreName { detail_insert(world.stores.Column, result.entity, bundle.Value); }
         }
     }
     return result;
@@ -169,7 +198,7 @@ fn spawn<S, B>(world: World<S>&, bundle: B) -> Outcome {
 fn despawn<S>(world: World<S>&, entity: Entity) -> Status {
     let status = entity_status(world, entity);
     if status != Status.Ok { return status; }
-    const for <Name, Field> in fields<S> { detail_remove(world.stores.Field, entity.slot); }
+    const for <Name, Field> in fields<S> { detail_remove(world.stores.Field, entity); }
     let entry .= world.detail_slots[entity.slot];
     entry.alive = false;
     if entry.generation < DETAIL_NONE {
@@ -189,6 +218,8 @@ fn reset<S>(world: World<S>&, fresh_owner: u64) -> Status {
         for slot in column.detail_slots { column.detail_sparse[slot] = DETAIL_NONE; }
         column.detail_slots.clear();
         column.detail_values.clear();
+        column.detail_changes.clear();
+        column.detail_change_end = 0;
         column.detail_owner = fresh_owner;
     }
     world.detail_slots.clear();
@@ -217,7 +248,7 @@ fn insert<S, T>(world: World<S>&, store: Store<T>&, entity: Entity, value: T) ->
     if status != Status.Ok { return status; }
     if store.detail_sparse[entity.slot] != DETAIL_NONE { return Status.AlreadyPresent; }
     if store.detail_slots.len == store.detail_slots.cap { return Status.Capacity; }
-    detail_insert(store, entity.slot, value);
+    detail_insert(store, entity, value);
     world.detail_revision++;
     return Status.Ok;
 }
@@ -228,13 +259,14 @@ fn replace<S, T>(world: const World<S>&, store: Store<T>&, entity: Entity, value
     let row = store.detail_sparse[entity.slot];
     if row == DETAIL_NONE { return Status.Missing; }
     store.detail_values[row] .= value;
+    detail_record_change(store, entity, ChangeKind.Updated);
     return Status.Ok;
 }
 
 fn remove<S, T>(world: World<S>&, store: Store<T>&, entity: Entity) -> Status {
     let status = detail_store_status(world, store, entity);
     if status != Status.Ok { return status; }
-    if !detail_remove(store, entity.slot) { return Status.Missing; }
+    if !detail_remove(store, entity) { return Status.Missing; }
     world.detail_revision++;
     return Status.Ok;
 }
