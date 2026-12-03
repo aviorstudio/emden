@@ -1,4 +1,4 @@
-import emden from "aviorstudio/emden@main";
+import emden from "aviorstudio/emden@v0.0.1";
 
 struct Position { x: i32 }
 struct Velocity { x: i32 }
