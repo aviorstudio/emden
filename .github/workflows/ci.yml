@@ -1,0 +1,74 @@
+name: Build and test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  MISE_LOCKED: "true"
+
+jobs:
+  goose:
+    name: Emden (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            platform: linux-x64
+          - runner: macos-15
+            platform: macos-arm64
+          - runner: windows-2022
+            platform: windows-x64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          version: "2026.9.12"
+          cache: false
+      - name: Check the standalone package
+        shell: bash
+        run: mise run check
+
+  godot:
+    name: Godot replay (linux-x64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GODOT_GOOSE_DIR: ${{ github.workspace }}/.build/godot-goose
+      GODOT_EXECUTABLE: ${{ github.workspace }}/.build/engine/Godot_v4.7.2-stable_linux.x86_64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: aviorstudio/godot-goose
+          ref: 4284e121630dfeae051ad5e30e10f7452531f300 # v0.0.1
+          path: .build/godot-goose
+          persist-credentials: false
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          version: "2026.9.12"
+          cache: false
+      - name: Install Godot 4.7.2
+        shell: bash
+        run: |
+          mkdir -p .build/engine
+          curl --fail --silent --show-error --location --retry 3 \
+            https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip \
+            -o .build/engine/godot.zip
+          printf '%s  %s\n' cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4 .build/engine/godot.zip | sha256sum --check
+          unzip -q .build/engine/godot.zip -d .build/engine
+      - name: Build the example host
+        run: mise run build:godot
+      - name: Compare Godot and headless replays
+        run: mise run test:godot

@@ -1,0 +1,35 @@
+[gd_scene format=3]
+
+[node name="Grid" type="EmdenGrid"]
+
+[node name="Title" type="Label" parent="."]
+offset_left = 76.0
+offset_top = 20.0
+offset_right = 484.0
+offset_bottom = 56.0
+theme_override_colors/font_color = Color(0.93, 0.96, 0.99, 1)
+theme_override_font_sizes/font_size = 25
+text = "Grid skirmish"
+
+[node name="Legend" type="Label" parent="."]
+offset_left = 76.0
+offset_top = 57.0
+offset_right = 484.0
+offset_bottom = 84.0
+theme_override_colors/font_color = Color(0.63, 0.72, 0.81, 1)
+text = "Green scout   /   Orange sentries"
+
+[node name="Status" type="Label" parent="."]
+offset_left = 76.0
+offset_top = 382.0
+offset_right = 484.0
+offset_bottom = 410.0
+theme_override_colors/font_color = Color(0.93, 0.96, 0.99, 1)
+
+[node name="Controls" type="Label" parent="."]
+offset_left = 76.0
+offset_top = 418.0
+offset_right = 484.0
+offset_bottom = 444.0
+theme_override_colors/font_color = Color(0.63, 0.72, 0.81, 1)
+text = "Arrows move   ·   Enter / Space strike   ·   Esc restart"
