@@ -1,4 +1,4 @@
-<!-- Generated from private documentation source. Do not edit directly. Source SHA256: 721235776ed21276d23ede29957d11c60276da8038f5b3bc72b9051b8abf7791 -->
+<!-- Generated from private documentation source. Do not edit directly. Source SHA256: 09aa9f3a445df86a754a9cc6d1c5045315d6a647841bd37dd570ec8fc504d485 -->
 
 # Emden
 
@@ -6,10 +6,10 @@ Emden is an entity component system written entirely in Goose. The caller owns e
 
 ## Use Emden
 
-Install [Goose v2026.4](https://github.com/aardappel/goose/releases/tag/v2026.4). Import the package in the entry file of your application. Replace `main` with a commit SHA to pin the package.
+Install [Goose v2026.4](https://github.com/aardappel/goose/releases/tag/v2026.4). Import [Emden v0.0.1](https://github.com/aviorstudio/emden/releases/tag/v0.0.1) in the entry file of your application.
 
 ```goose
-import emden from "aviorstudio/emden@main";
+import emden from "aviorstudio/emden@v0.0.1";
 ```
 
 Define a schema with one typed store per component. Construct the world with a nonzero owner ID and an entity capacity. See [the movement example](examples/movement.goose) for spawning a bundle, joining two stores, and updating a component.
@@ -53,7 +53,7 @@ The optional adapter imports Emden and the same grid module used by the terminal
 From the Emden checkout, clone Godot Goose beside it and build the demo. On Windows, use an x64 Visual Studio generator, for example `-G "Visual Studio 17 2022" -A x64`.
 
 ```sh
-git clone --branch v0.0.1 https://github.com/aviorstudio/godot-goose.git ../godot-goose
+git clone --branch v0.0.2 https://github.com/aviorstudio/godot-goose.git ../godot-goose
 cmake -S examples/godot -B .build/godot -DGODOT_GOOSE_DIR="$(cd ../godot-goose && pwd)" -DCMAKE_BUILD_TYPE=Release
 cmake --build .build/godot --config Release --parallel
 godot --path .build/godot/emden_grid
