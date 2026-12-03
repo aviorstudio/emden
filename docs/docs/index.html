@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="An entity component system for Goose. Run the same simulation in a terminal, a server, or Godot.">
+  <meta name="theme-color" content="#101419">
+  <meta property="og:title" content="Docs · Emden">
+  <meta property="og:description" content="An entity component system for Goose. Run the same simulation in a terminal, a server, or Godot.">
+
+  <title>Docs · Emden</title>
+  <link rel="canonical" href="https://aviorstudio.github.io/emden/docs/">
+
+  <link rel="stylesheet" href="../assets/site.css">
+  <script src="../assets/site.js" defer></script>
+
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="masthead">
+    <div class="wrap masthead-inner">
+      <a class="brand" href="../" aria-label="Emden home"><span class="brand-icon" aria-hidden="true">E</span>Emden</a>
+      <nav class="navigation" aria-label="Main navigation"><a href="../start/">Quickstart</a><a href="../docs/" aria-current="page">Docs</a><a href="https://github.com/aviorstudio/emden">GitHub</a></nav>
+    </div>
+  </header>
+  <main id="main">
+<div class="docs-layout wrap">
+  <aside class="on-page">
+    <nav aria-label="On this page">
+      <details open><summary>Worlds and stores</summary><div class="on-page-subsections" role="group" aria-label="Worlds and stores topics"><a href="#world-model">World ownership</a>
+<a href="#storage">Storage and capacity</a>
+<a href="#entities">Entities and components</a></div></details>
+      <details open><summary>Queries and passes</summary><div class="on-page-subsections" role="group" aria-label="Queries and passes topics"><a href="#passes">Queries and joins</a>
+<a href="#commands">Deferred changes</a>
+<a href="#host">Host integration</a></div></details>
+      <details open><summary>Examples</summary><div class="on-page-subsections" role="group" aria-label="Examples topics"><a href="#examples-list">Movement</a>
+<a href="#grid">Grid skirmish</a>
+<a href="#benchmark">Performance baseline</a>
+<a href="#godot">Godot host</a></div></details>
+    </nav>
+  </aside>
+  <article class="article">
+    <h1 class="visually-hidden">Docs</h1>
+<section id="world">
+  <h2 id="world-model">Worlds and stores</h2>
+  <h3 id="ownership">World ownership</h3>
+  <p>Pass a nonzero owner ID to <code>world&lt;Schema&gt;</code>. Pick an ID unique among the world instances whose handles your application can still use. Assign a new ID when calling <code>reset</code>. Every entity is a world ID, slot, and generation. Use a game-defined ID for saves, networking, and presentation.</p>
+  <h3 id="storage">Storage and capacity</h3>
+  <p>A schema is a Goose struct with one <code>Store&lt;T&gt;</code> per component column. Use fixed-size component values. Each store has dense values and an index from entity slot to dense row. Pass the world entity capacity and a row capacity to <code>store</code>. A rare component can have a smaller dense capacity. The sparse index reserves four bytes per possible entity slot in each store.</p>
+  <p>Declare each live world as an independent value. Worlds embed runtime-sized stores and cannot be randomly indexed in an array. Keep the schema with its owning world and use the API for access to storage.</p>
+  <h3 id="entities">Entities and components</h3>
+  <p><code>spawn(world)</code> makes an empty entity. To spawn a bundle, give a fixed-size struct whose field names and types match the target columns. <code>spawn(world, bundle)</code> checks those columns and the entity budget before changing the world. <code>despawn</code> clears every component, and the next occupant gets a new generation.</p>
+  <p><code>insert</code> adds a missing component, <code>replace</code> updates a present component, and <code>remove</code> deletes a component. <code>read</code> copies a value into your output variable on success. <code>has</code> checks presence. These operations validate the entity and store against the world.</p>
+</section>
+<section id="systems">
+  <h2 id="passes">Queries and passes</h2>
+  <h3 id="queries">Queries and joins</h3>
+  <p><code>query</code> visits one store. <code>join</code> visits entities in both stores and drives from the smaller column. Pass the same stores to <code>next</code>. The result is an entity on <code>Ok</code> and <code>Done</code> at the end. Use <code>has</code> to apply additional presence or exclusion filters. Order game logic by a stable game ID when the result depends on ordering.</p>
+  <p>Creating or removing an entity or component invalidates active cursors. <code>replace</code> updates values while a cursor is active. Start a new cursor after applying structural edits.</p>
+  <h3 id="commands">Deferred changes</h3>
+  <p>Define an enum for the structural edits your game queues. Construct a bounded <code>queue&lt;Command&gt;</code> and enqueue commands during a system. Pass a named apply function to <code>flush</code> after the pass. The queue is FIFO and reports <code>Capacity</code> when full.</p>
+  <p><code>flush</code> processes the commands that were pending at entry. It returns an outcome for each command and continues after a rejected command. A successful spawn returns its entity in the outcome. Commands enqueued while applying the batch stay queued for the next flush. Use separately validated or staged game actions when a whole turn must commit together.</p>
+  <h3 id="host">Host integration</h3>
+  <p>A game owns its tick or turn, inputs, rules, events, and player-facing view. Call its named systems in the order you need. The host supplies timing and input and decides how to render or persist the result. The Godot example keeps engine handles, input mapping, and drawing in its adapter.</p>
+</section>
+<section id="examples">
+  <h2 id="examples-list">Examples</h2>
+  <h3 id="movement">Movement</h3>
+  <p>Join position and velocity for two updates and inspect the final position. <a href="../assets/movement.goose" download>Download movement.goose</a>.</p>
+  <figure class="output"><figcaption class="command-bar"><span class="terminal-prompt" aria-hidden="true">$</span><code>mise run example:movement</code><button type="button" class="copy" data-copy aria-label="Copy movement command" hidden></button></figcaption><pre>Position after two steps: 8</pre></figure>
+  <h3 id="grid">Grid skirmish</h3>
+  <p>Move a scout on a six-by-four grid, strike adjacent sentries, and watch the command flush remove defeated units. Enter <code>l</code>, <code>r</code>, <code>u</code>, <code>d</code>, <code>strike</code>, or <code>wait</code>. Enter <code>q</code> to quit.</p>
+  <div class="listing"><div class="listing-bar"><strong>Terminal and replay</strong><button type="button" class="copy" data-copy aria-label="Copy grid commands" hidden></button></div><pre tabindex="0"><code>mise run example:grid
+mise run example:replay</code></pre></div>
+  <h3 id="benchmark">Performance baseline</h3>
+  <p>Run <code>mise run bench</code> to compare a direct indexed loop with a join and checked reads over 8,192 entities. The same program times despawn, slot reuse, and reinsertion for 4,096 entities. Both read paths verify their checksums.</p>
+  <h3 id="godot">Godot host</h3>
+  <p>The optional Godot adapter runs the same grid module. Arrows move the scout, Enter or Space strikes, and Escape restarts. Configure CMake with a Godot Goose <code>v0.0.1</code> checkout, Goose <code>v2026.4</code>, and Godot <code>4.7.2</code>. <a href="https://github.com/aviorstudio/emden#godot-example">Build the Godot example</a>.</p>
+</section>
+
+  </article>
+</div>
+  </main>
+</body>
+</html>

@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="An entity component system for Goose. Run the same simulation in a terminal, a server, or Godot.">
+  <meta name="theme-color" content="#101419">
+  <meta property="og:title" content="Quickstart · Emden">
+  <meta property="og:description" content="An entity component system for Goose. Run the same simulation in a terminal, a server, or Godot.">
+
+  <title>Quickstart · Emden</title>
+  <link rel="canonical" href="https://aviorstudio.github.io/emden/start/">
+
+  <link rel="stylesheet" href="../assets/site.css">
+  <script src="../assets/site.js" defer></script>
+
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="masthead">
+    <div class="wrap masthead-inner">
+      <a class="brand" href="../" aria-label="Emden home"><span class="brand-icon" aria-hidden="true">E</span>Emden</a>
+      <nav class="navigation" aria-label="Main navigation"><a href="../start/" aria-current="page">Quickstart</a><a href="../docs/">Docs</a><a href="https://github.com/aviorstudio/emden">GitHub</a></nav>
+    </div>
+  </header>
+  <main id="main">
+<div class="docs-layout wrap">
+  <aside class="on-page">
+    <nav aria-label="On this page">
+      <a href="#install">Install Goose</a>
+      <a href="#move">Move an entity</a>
+    </nav>
+  </aside>
+  <article class="article">
+    <h1 class="visually-hidden">Quickstart</h1>
+<section id="setup">
+  <h2 id="install">Install Goose</h2>
+  <p>Install <a href="https://github.com/aardappel/goose/releases/tag/v2026.4">Goose v2026.4</a> and put <code>goose</code> on your PATH. Run <code>goose --version</code> to check your installation.</p>
+</section>
+<section id="first-world">
+  <h2 id="move">Move an entity</h2>
+  <p>Save the example as <code>movement.goose</code>. The first run fetches Emden. Pin a commit SHA in place of <code>main</code> for a reproducible dependency.</p>
+  <div class="listing"><div class="listing-bar"><strong><span class="file-icon" aria-hidden="true"></span>movement.goose</strong><button type="button" class="copy" data-copy aria-label="Copy movement.goose" hidden></button></div><pre tabindex="0"><code>import emden from &quot;aviorstudio/emden@main&quot;;
+
+struct Position { x: i32 }
+struct Velocity { x: i32 }
+struct MovementStores { position: emden::Store&lt;Position&gt;, velocity: emden::Store&lt;Velocity&gt; }
+struct Body { position: Position, velocity: Velocity }
+
+fn move(world: emden::World&lt;MovementStores&gt;&amp;) {
+    var query = emden::join(world, world.stores.position, world.stores.velocity);
+    while true {
+        let row = emden::next(world, query, world.stores.position, world.stores.velocity);
+        if row.status == emden::Status.Done { break; }
+        assert(row.status == emden::Status.Ok);
+        var position = Position { 0 };
+        var velocity = Velocity { 0 };
+        assert(emden::read(world, world.stores.position, row.entity, position) == emden::Status.Ok);
+        assert(emden::read(world, world.stores.velocity, row.entity, velocity) == emden::Status.Ok);
+        position.x += velocity.x;
+        assert(emden::replace(world, world.stores.position, row.entity, position) == emden::Status.Ok);
+    }
+}
+
+fn main() {
+    var world = emden::world&lt;MovementStores&gt;(1, 8) {
+        MovementStores { emden::store&lt;Position&gt;(8, 8), emden::store&lt;Velocity&gt;(8, 4) }
+    };
+    let body = emden::spawn(world, Body { Position { 2 }, Velocity { 3 } });
+    assert(body.status == emden::Status.Ok);
+    move(world);
+    move(world);
+
+    var position = Position { 0 };
+    assert(emden::read(world, world.stores.position, body.entity, position) == emden::Status.Ok);
+    print(&quot;Position after two steps: &quot;, position.x);
+}</code></pre></div>
+  <p><a href="../assets/movement.goose" download>Download movement.goose</a></p>
+  <figure class="output"><figcaption class="command-bar"><span class="terminal-prompt" aria-hidden="true">$</span><code>goose run movement.goose</code><button type="button" class="copy" data-copy aria-label="Copy launch command" hidden></button></figcaption><pre>Position after two steps: 8</pre></figure>
+</section>
+<div class="next-page"><a class="button primary" href="../docs/">Explore the docs</a><a href="../docs/#examples">Run the examples</a></div>
+
+  </article>
+</div>
+  </main>
+</body>
+</html>

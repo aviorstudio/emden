@@ -1,0 +1,107 @@
+min_version = "2026.9.12"
+
+[tools]
+"github:aardappel/goose" = "2026.4"
+
+[settings]
+lockfile = true
+lockfile_platforms = ["linux-x64", "macos-arm64", "macos-x64", "windows-x64"]
+
+[tasks.help]
+description = "List the development and example commands"
+run = "mise tasks ls"
+
+[tasks.setup]
+description = "Install the pinned Goose compiler"
+run = "mise install --locked"
+
+[tasks.build]
+description = "Type-check the package and standalone examples"
+run = [
+    "goose check --offline emden.goose",
+    "goose check --offline examples/movement.goose",
+    "goose check --offline examples/grid/cli.goose",
+    "goose check --offline examples/benchmark.goose",
+]
+
+[tasks.lint]
+description = "Check the formatting of the Goose sources"
+run = "goose format --check ."
+
+[tasks.test]
+description = "Run the core tests, replay fixture, and independent offline consumer"
+shell = "bash -c"
+run = '''
+set -euo pipefail
+scratch=$(mktemp -d)
+trap 'rm -rf -- "$scratch"' EXIT
+
+goose run --offline --debug tests/core.goose
+goose run --offline --debug examples/grid/cli.goose -- --replay | tr -d '\r' > "$scratch/replay.txt"
+cmp tests/grid-replay.txt "$scratch/replay.txt"
+
+sed 's|^import emden from "\.\.";|import emden from "aviorstudio/emden@main";|' examples/movement.goose > "$scratch/published.goose"
+cmp docs/assets/movement.goose "$scratch/published.goose"
+mkdir "$scratch/emden" "$scratch/client"
+cp -R emden.goose emden.build src "$scratch/emden/"
+sed 's|^import emden from "aviorstudio/emden@main";|import emden from "../emden";|' \
+  docs/assets/movement.goose > "$scratch/client/movement.goose"
+printf '%s\n' 'Position after two steps: 8' > "$scratch/expected.txt"
+(cd "$scratch/client" && goose run --offline --debug movement.goose) | tr -d '\r' > "$scratch/movement.txt"
+cmp "$scratch/expected.txt" "$scratch/movement.txt"
+'''
+
+[tasks.check]
+description = "Run the same Goose checks as the CI matrix"
+run = [{ task = "lint" }, { task = "build" }, { task = "test" }]
+
+[tasks."example:movement"]
+description = "Run the movement query example"
+run = "goose run --offline examples/movement.goose"
+
+[tasks."example:grid"]
+description = "Play the grid skirmish in the terminal"
+run = "goose run --offline examples/grid/cli.goose"
+
+[tasks."example:replay"]
+description = "Run the deterministic grid replay"
+run = "goose run --offline examples/grid/cli.goose -- --replay"
+
+[tasks."build:godot"]
+description = "Build the optional adapter using GODOT_GOOSE_DIR and GODOT_EXECUTABLE"
+shell = "bash -c"
+run = '''
+set -euo pipefail
+: "${GODOT_GOOSE_DIR:?Set GODOT_GOOSE_DIR to a Godot Goose v0.0.1 checkout}"
+: "${GODOT_EXECUTABLE:?Set GODOT_EXECUTABLE to your Godot 4.7.2 executable}"
+goose_path=$(mise which goose)
+cmake -S examples/godot -B .build/godot -DCMAKE_BUILD_TYPE=Release \
+  -DGODOT_GOOSE_DIR="$GODOT_GOOSE_DIR" -DGOOSE_EXECUTABLE="$goose_path" -DGODOT_EXECUTABLE="$GODOT_EXECUTABLE"
+cmake --build .build/godot --config Release --parallel 3
+'''
+
+[tasks."test:godot"]
+description = "Compare the built Godot example and CLI replay"
+shell = "bash -c"
+run = '''
+set -euo pipefail
+: "${GODOT_EXECUTABLE:?Set GODOT_EXECUTABLE to your Godot 4.7.2 executable}"
+scratch=$(mktemp -d)
+trap 'rm -rf -- "$scratch"' EXIT
+export XDG_DATA_HOME="$scratch/data" XDG_CACHE_HOME="$scratch/cache" XDG_CONFIG_HOME="$scratch/config"
+if ! "$GODOT_EXECUTABLE" --headless --path .build/godot/emden_grid --quit-after 3 > "$scratch/godot.log" 2>&1 || grep -q 'ERROR:' "$scratch/godot.log"; then
+  cat "$scratch/godot.log"
+  exit 1
+fi
+sed -n '/^TURN /p' "$scratch/godot.log" | tr -d '\r' > "$scratch/godot.txt"
+goose run --offline --debug examples/grid/cli.goose -- --replay | tr -d '\r' > "$scratch/cli.txt"
+if ! cmp "$scratch/cli.txt" "$scratch/godot.txt"; then
+  cat "$scratch/godot.log"
+  exit 1
+fi
+printf '%s\n' 'Godot and CLI replays match'
+'''
+
+[tasks.bench]
+description = "Measure a direct loop, a checked join, and entity churn"
+run = "goose run --offline examples/benchmark.goose"

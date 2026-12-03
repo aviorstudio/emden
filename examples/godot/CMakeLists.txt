@@ -1,0 +1,23 @@
+cmake_minimum_required(VERSION 3.22)
+project(emden_grid_host LANGUAGES C)
+
+set(GODOT_GOOSE_DIR "" CACHE PATH "Path to the Godot Goose v0.0.1 source checkout")
+if(NOT EXISTS "${GODOT_GOOSE_DIR}/cmake/GooseGodot.cmake")
+    message(FATAL_ERROR "Set GODOT_GOOSE_DIR to a Godot Goose v0.0.1 source checkout.")
+endif()
+get_filename_component(binding "${GODOT_GOOSE_DIR}" ABSOLUTE)
+get_filename_component(emden "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
+set(host "${CMAKE_CURRENT_BINARY_DIR}/adapter")
+file(MAKE_DIRECTORY "${host}")
+file(RELATIVE_PATH godot_path "${host}" "${binding}")
+file(RELATIVE_PATH emden_path "${host}" "${emden}")
+file(RELATIVE_PATH grid_path "${host}" "${emden}/examples/grid")
+configure_file(host.goose.in "${host}/host.goose" @ONLY)
+configure_file(project.godot "${host}/project.godot" COPYONLY)
+configure_file(main.tscn "${host}/main.tscn" COPYONLY)
+
+include("${binding}/cmake/GooseGodot.cmake")
+goose_godot_add_project(emden_grid "${host}/host.goose" "project.godot;main.tscn")
+file(GLOB_RECURSE sim_sources CONFIGURE_DEPENDS "${emden}/src/*.goose" "${emden}/examples/grid/*.goose")
+add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/emden_grid-generated/game.c" APPEND
+    DEPENDS "${emden}/emden.goose" "${emden}/emden.build" "${emden}/examples/grid/grid.build" ${sim_sources})

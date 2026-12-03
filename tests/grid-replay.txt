@@ -1,0 +1,7 @@
+TURN 1 Action.Right Result.Moved 0 1 | 2,1,5 | 3,1,2 | 4,2,2 | Outcome.Playing
+TURN 2 Action.Strike Result.Hit 1 1 | 2,1,4 | 3,1,1 | 4,2,2 | Outcome.Playing
+TURN 3 Action.Strike Result.Removed 1 0 | 2,1,4 | 0,0,0 | 4,2,2 | Outcome.Playing
+TURN 4 Action.Right Result.Moved 0 0 | 3,1,4 | 0,0,0 | 4,2,2 | Outcome.Playing
+TURN 5 Action.Down Result.Moved 0 2 | 3,2,3 | 0,0,0 | 4,2,2 | Outcome.Playing
+TURN 6 Action.Strike Result.Hit 2 2 | 3,2,2 | 0,0,0 | 4,2,1 | Outcome.Playing
+TURN 7 Action.Strike Result.Removed 2 0 | 3,2,2 | 0,0,0 | 0,0,0 | Outcome.Victory

@@ -1,0 +1,90 @@
+import godot from "@godot_path@";
+import emden from "@emden_path@";
+import grid from "@grid_path@";
+
+let TILE: f32 = 68.0;
+let LEFT: f32 = 76.0;
+let TOP: f32 = 91.0;
+let EDGE = godot::Color { 0.25, 0.31, 0.38, 1.0 };
+let EVEN = godot::Color { 0.11, 0.16, 0.22, 1.0 };
+let ODD = godot::Color { 0.13, 0.19, 0.25, 1.0 };
+let SCOUT = godot::Color { 0.34, 0.85, 0.67, 1.0 };
+let SENTRY = godot::Color { 0.96, 0.61, 0.37, 1.0 };
+let PIP = godot::Color { 0.90, 0.96, 0.99, 1.0 };
+
+var owner: u64 = 1;
+var game = grid::start(1);
+
+fn center(col: i32, row: i32) -> godot::Vector2 {
+    return godot::Vector2 { LEFT + (col + 0.5) * TILE, TOP + (row + 0.5) * TILE };
+}
+
+fn draw_board(canvas: godot::CanvasItem) {
+    for row: i32 in grid::HEIGHT {
+        for col: i32 in grid::WIDTH {
+            let at = center(col, row);
+            let tile = if (row + col) % 2 == 0 { EVEN } else { ODD };
+            godot::draw_line(canvas, godot::Vector2 { at.x - 32.0, at.y }, godot::Vector2 { at.x + 32.0, at.y }, tile, 64.0);
+        }
+    }
+    let view = grid::view(game);
+    for unit, index in view.units {
+        if unit.health.value <= 0 { continue; }
+        let at = center(unit.cell.x, unit.cell.y);
+        let color = if index == 0 { SCOUT } else { SENTRY };
+        godot::draw_circle(canvas, at, 22.0, EDGE);
+        godot::draw_circle(canvas, at, 18.0, color);
+        for point in unit.health.value {
+            let x = at.x - (unit.health.value - 1) * 3.5 + point * 7.0;
+            godot::draw_circle(canvas, godot::Vector2 { x, at.y + 26.0 }, 2.0, PIP);
+        }
+    }
+}
+
+fn update_hud(id: u64, message: const u8[:]) {
+    let state = grid::view(game);
+    let label = godot::Label { godot::get_node(godot::Node { id }, "Status").id };
+    let detail: const u8[:] = match state.outcome {
+        Victory => "Sentries cleared. Esc to replay.",
+        Defeat => "Scout defeated. Esc to replay.",
+        Playing => message,
+    };
+    godot::set_text(label, str("TURN ", state.turn, "     SCOUT HP ", state.units[0].health.value, "     ", detail));
+    godot::queue_redraw(godot::CanvasItem { id });
+}
+
+fn play(id: u64, action: grid::Action) {
+    let report = grid::step(game, action);
+    let message: const u8[:] = match report.result {
+        Moved => "Scout moved.", Hit => "Sentry hit.", Removed => "Sentry cleared.",
+        Blocked => "That tile is blocked.", Missed => "No adjacent sentry.",
+        Waited => "Scout waited.", Finished => "Round complete.",
+    };
+    update_hud(id, message);
+}
+
+export fn goose_project_register() -> bool {
+    return godot::define_class(1, "EmdenGrid", "Node2D", godot::READY_MASK | godot::DRAW_MASK | godot::UNHANDLED_INPUT_MASK);
+}
+
+export fn goose_project_event(class_id: i64, id: u64, event: i64, delta: f64, method: i64) {
+    if event == godot::READY {
+        var trace: u8[>..] = [];
+        grid::replay(999, trace);
+        print(trace);
+        update_hud(id, "Clear both sentries.");
+    } else if event == godot::DRAW {
+        draw_board(godot::CanvasItem { id });
+    } else if event == godot::UNHANDLED_INPUT {
+        let input = godot::InputEvent { godot::object_id(godot::argument()) };
+        if godot::is_action_pressed(input, "ui_cancel") {
+            owner++;
+            grid::restart(game, owner);
+            update_hud(id, "Clear both sentries.");
+        } else if godot::is_action_pressed(input, "ui_left") { play(id, grid::Action.Left); }
+        else if godot::is_action_pressed(input, "ui_right") { play(id, grid::Action.Right); }
+        else if godot::is_action_pressed(input, "ui_up") { play(id, grid::Action.Up); }
+        else if godot::is_action_pressed(input, "ui_down") { play(id, grid::Action.Down); }
+        else if godot::is_action_pressed(input, "ui_accept") { play(id, grid::Action.Strike); }
+    }
+}
