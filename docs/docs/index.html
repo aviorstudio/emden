@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="An entity component system for Goose. Run the same simulation in a terminal, a server, or Godot.">
+  <meta name="description" content="An entity component system library for Goose with typed component storage, queries, and deferred commands.">
   <meta name="theme-color" content="#101419">
   <meta property="og:title" content="Docs · Emden">
-  <meta property="og:description" content="An entity component system for Goose. Run the same simulation in a terminal, a server, or Godot.">
+  <meta property="og:description" content="An entity component system library for Goose with typed component storage, queries, and deferred commands.">
 
   <title>Docs · Emden</title>
   <link rel="canonical" href="https://aviorstudio.github.io/emden/docs/">
@@ -27,6 +27,10 @@
 <div class="docs-layout wrap">
   <aside class="on-page">
     <nav aria-label="On this page">
+      <details open><summary>Architecture</summary><div class="on-page-subsections" role="group" aria-label="Architecture topics"><a href="#architecture">The library boundary</a>
+<a href="#sparse-set-layout">From entity handle to component</a>
+<a href="#structural-boundary">When edits become visible</a>
+<a href="#why-goose">What Goose provides</a></div></details>
       <details open><summary>Worlds and stores</summary><div class="on-page-subsections" role="group" aria-label="Worlds and stores topics"><a href="#world-model">World ownership</a>
 <a href="#storage">Storage and capacity</a>
 <a href="#entities">Entities and components</a></div></details>
@@ -41,6 +45,52 @@
   </aside>
   <article class="article">
     <h1 class="visually-hidden">Docs</h1>
+<section>
+  <h2 id="architecture">Architecture</h2>
+  <h3 id="design-philosophy">The library boundary</h3>
+  <p>Emden gives an application a world it can build, query, and change. The application owns that world and calls its systems in the order its rules require. The host supplies input and timing and handles drawing, networking, or persistence. A headless test can drive the same systems with recorded inputs and compare the resulting view.</p>
+  <figure class="diagram">
+    <figcaption>One simulation step</figcaption>
+    <ol class="flow" role="list">
+      <li><strong>Host input</strong><span>Supply an action or a tick</span></li>
+      <li><strong>Application systems</strong><span>Validate input and run the rules</span></li>
+      <li class="focus-node"><strong>Emden world</strong><span>Read and update typed components</span></li>
+      <li><strong>Application output</strong><span>Send events and a view to the host</span></li>
+    </ol>
+  </figure>
+  <h3 id="sparse-set-layout">From entity handle to component</h3>
+  <p>Each <code>Store&lt;T&gt;</code> is a sparse set. Its sparse index maps entity slots to rows in two packed arrays. One holds the entity slots and the other holds the component values. A join walks the smaller store and checks the other store’s index for the same slots.</p>
+  <figure class="diagram">
+    <figcaption>Reading a <code>Position</code> component</figcaption>
+    <ol class="flow" role="list">
+      <li><strong>Entity handle</strong><span>Check world, slot 5, and generation</span></li>
+      <li><strong>Sparse index</strong><span>Slot 5 maps to dense row 1</span></li>
+      <li class="focus-node"><strong>Dense row 1</strong><span>Entity slot 5 and <code>Position { x: 8 }</code></span></li>
+      <li><strong>Caller’s variable</strong><span><code>read</code> copies out the position</span></li>
+    </ol>
+    <p class="diagram-result">When a removal leaves a gap, Emden fills it with the last row and repairs the moved entity’s sparse index. That entity keeps the same handle.</p>
+  </figure>
+  <h3 id="structural-boundary">When edits become visible</h3>
+  <p>A system can replace existing values while it walks a query. Queue edits that change which entities or components exist, then flush at the end of the pass. Each command gets its own result. The flush continues in order after a rejected command.</p>
+  <figure class="diagram">
+    <figcaption>Query, queue, flush, query again</figcaption>
+    <ol class="flow flow-events" role="list">
+      <li><strong>Visit current rows</strong><span>Read or replace component values</span></li>
+      <li><strong>Enqueue edits</strong><span>Record a spawn, removal, or despawn</span></li>
+      <li class="focus-node"><strong>Flush in FIFO order</strong><span>Apply pending edits and return outcomes</span></li>
+      <li><strong>Start a fresh query</strong><span>Visit rows after the edits</span></li>
+    </ol>
+    <p class="diagram-result">A successful structural edit invalidates existing cursors. The next pass starts a new query over the updated world.</p>
+  </figure>
+  <h3 id="why-goose">What Goose provides</h3>
+  <dl class="api-map">
+    <div><dt>Concrete component types</dt><dd>Goose specializes <code>Store&lt;Position&gt;</code> and its operations for <code>Position</code>. Systems read and replace ordinary typed values.</dd></div>
+    <div><dt>Compile-time schema traversal</dt><dd><code>const for</code> expands bundle checks and cleanup across the schema fields. The generated operations address the game’s stores directly.</dd></div>
+    <div><dt>Bounded, inline storage</dt><dd>Goose’s limited arrays reserve capacity when the world is constructed. Emden reuses rows within that budget and reports <code>Capacity</code> when a store is full.</dd></div>
+    <div><dt>Named functions as system building blocks</dt><dd><code>flush</code> specializes on the named apply function supplied by the game. The application composes systems with ordinary Goose calls.</dd></div>
+  </dl>
+  <p>Goose checks reference lifetimes, and Emden checks whether an entity handle still names a live entity. Copying component values through the public API keeps row reuse behind the storage boundary. See the <a href="https://github.com/aardappel/goose/blob/v2026.4/docs/reference.md">Goose language reference</a> for generics, limited arrays, and function values.</p>
+</section>
 <section id="world">
   <h2 id="world-model">Worlds and stores</h2>
   <h3 id="ownership">World ownership</h3>
