@@ -1,7 +1,9 @@
 name: Build and test
 
+run-name: "${{ case(github.event.pull_request.draft == true, format('Draft PR #{0} \u00b7 ', github.event.pull_request.number), '') }}${{ github.event.pull_request.title || github.event.head_commit.message || github.ref_name }}"
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
 
@@ -13,7 +15,8 @@ env:
 
 jobs:
   goose:
-    name: Emden (${{ matrix.platform }})
+    if: "${{ (github.event.pull_request.draft != true) }}"
+    name: "${{ case(github.event.pull_request.draft == true, 'Draft - ', '') }}Emden (${{ matrix.platform }})"
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 10
     strategy:
@@ -39,7 +42,8 @@ jobs:
         run: mise run check
 
   godot:
-    name: Godot replay (linux-x64)
+    if: "${{ (github.event.pull_request.draft != true) }}"
+    name: "${{ case(github.event.pull_request.draft == true, 'Draft - ', '') }}Godot replay (linux-x64)"
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
