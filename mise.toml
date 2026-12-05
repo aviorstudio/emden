@@ -20,6 +20,7 @@ description = "Type-check the package and standalone examples"
 run = [
     "goose check --offline emden.goose",
     "goose check --offline examples/movement.goose",
+    "goose check --offline examples/spatial.goose",
     "goose check --offline examples/grid/cli.goose",
     "goose check --offline examples/benchmark.goose",
 ]
@@ -37,6 +38,8 @@ scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 
 goose run --offline --debug tests/core.goose
+goose run --offline --debug examples/spatial.goose > "$scratch/spatial.txt"
+tr -d '\r' < "$scratch/spatial.txt" | grep -q "Units left: 2"
 goose run --offline --debug examples/grid/cli.goose -- --replay | tr -d '\r' > "$scratch/replay.txt"
 cmp tests/grid-replay.txt "$scratch/replay.txt"
 
@@ -54,6 +57,10 @@ cmp "$scratch/expected.txt" "$scratch/movement.txt"
 [tasks.check]
 description = "Run the same Goose checks as the CI matrix"
 run = [{ task = "lint" }, { task = "build" }, { task = "test" }]
+
+[tasks."example:spatial"]
+description = "Run the spatial index and bulk despawn example"
+run = "goose run --offline examples/spatial.goose"
 
 [tasks."example:movement"]
 description = "Run the movement query example"
