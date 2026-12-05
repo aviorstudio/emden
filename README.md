@@ -22,6 +22,8 @@ Define a schema with one typed store per component. Construct the world with a n
 | `query`, `join`, `next` | Walk one store or their intersection. Structural changes invalidate cursors. |
 | `select<Projection>`, `next` | Copy typed values from any set of stores into a projection. Match stores by field name and apply `Presence.With` and `Presence.Without` filters. |
 | `changes`, `next_change` | Read added, updated, and removed records from an optional bounded per-store history. |
+| `spatial`, `spatial_insert`, `spatial_area`, `spatial_near`, `spatial_at`, `spatial_next` | Index entities by integer position in a uniform grid, then find the live entities in a rectangle, within a radius or at a point. Walks survive despawns. |
+| `collect`, `despawn_all`, `despawn_where`, `despawn_many` | Snapshot a store's entities so a loop can spawn and despawn freely, and remove entities in bulk. |
 | `queue<T>`, `enqueue`, `dequeue`, `flush` | Buffer typed commands and collect FIFO outcomes at a phase boundary. |
 
 Integer owner IDs come from the caller. Pick a fresh ID for every world that could see handles from a previous world. Keep persistent or network identities in game data. Randomly indexed pools of variable-capacity worlds require a different layout from the caller-owned worlds in this package.
@@ -41,6 +43,7 @@ mise run example:replay
 ```
 
 - [Movement](examples/movement.goose) steps a position and velocity join twice.
+- [Spatial index](examples/spatial.goose) finds units near a point and bulk-despawns the weak ones.
 - [Grid skirmish](examples/grid/cli.goose) is a playable turn-based terminal example. Enter `l`, `r`, `u`, `d`, `strike`, `wait`, or `q`.
 - The [scripted replay](examples/grid/grid.goose) runs seven turns and prints the outcome and a canonical view after each turn. The Godot adapter runs the same replay as a smoke test.
 

@@ -194,6 +194,121 @@ fn exercise_queue() {
     assert(emden::enqueue(zero, 1) == emden::Status.Capacity && popped(emden::dequeue(zero)) == -1);
 }
 
+fn low_position(position: Position) -> bool { return position.x < 50; }
+
+fn exercise_spatial() {
+    var world = new_world(10, 64, 64);
+    var grid = emden::spatial(100, 60, 10, 64);
+    var found: emden::Entity[..] = [..64];
+    var cells: emden::Entity[..] = [..64];
+    for i: i32 in 40 {
+        let e = emden::spawn(world, Bundle { Position { i * 2 + 1 }, Speed { i } }).entity;
+        assert(emden::spatial_insert(grid, e, i * 2 + 1, i % 5 * 10) == emden::Status.Ok);
+        cells.push(e);
+    }
+    assert(emden::spatial_count(grid) == 40);
+    // A rectangle returns exactly the entries inside it, boundaries included.
+    var area = emden::spatial_area(grid, 10, 10, 20, 20);
+    var inside = 0;
+    while true {
+        let hit = emden::spatial_next(world, grid, area);
+        if hit.status != emden::Status.Ok { assert(hit.status == emden::Status.Done); break; }
+        assert(hit.x >= 10 && hit.x <= 20 && hit.y >= 10 && hit.y <= 20);
+        inside++;
+    }
+    var expected = 0;
+    for i: i32 in 40 { let x = i * 2 + 1; let y = i % 5 * 10; if x >= 10 && x <= 20 && y >= 10 && y <= 20 { expected++; } }
+    assert(inside == expected && inside > 0);
+    // Radius search is exact, not just per cell.
+    var near = emden::spatial_near(grid, 21, 20, 5);
+    var close = 0;
+    while true {
+        let hit = emden::spatial_next(world, grid, near);
+        if hit.status != emden::Status.Ok { break; }
+        let dx = hit.x - 21;
+        let dy = hit.y - 20;
+        assert(dx * dx + dy * dy <= 25);
+        close++;
+    }
+    var brute = 0;
+    for i: i32 in 40 { let dx = i * 2 + 1 - 21; let dy = i % 5 * 10 - 20; if dx * dx + dy * dy <= 25 { brute++; } }
+    assert(close == brute);
+    // Entity at a position, and the walk survives despawns of entities it has yet to reach.
+    let target = emden::spatial_at(world, grid, 1, 0);
+    assert(target.status == emden::Status.Ok && target.entity == cells[0]);
+    assert(emden::spatial_at(world, grid, 2, 0).status == emden::Status.Missing);
+    var wide = emden::spatial_area(grid, 0, 0, 99, 59);
+    let first = emden::spatial_next(world, grid, wide);
+    assert(first.status == emden::Status.Ok);
+    assert(emden::despawn(world, cells[1]) == emden::Status.Ok);
+    assert(emden::despawn(world, cells[7]) == emden::Status.Ok);
+    var seen = 1;
+    while true {
+        let hit = emden::spatial_next(world, grid, wide);
+        if hit.status != emden::Status.Ok { assert(hit.status == emden::Status.Done); break; }
+        assert(emden::is_alive(world, hit.entity));
+        seen++;
+    }
+    assert(seen >= 37 && seen <= 38);
+    // Changing the index invalidates a walk in progress; positions outside clamp to the edge cells.
+    var stale = emden::spatial_area(grid, 0, 0, 99, 59);
+    emden::spatial_clear(grid);
+    assert(emden::spatial_next(world, grid, stale).status == emden::Status.Invalidated);
+    assert(emden::spatial_count(grid) == 0);
+    assert(emden::spatial_insert(grid, cells[0], -50, 900) == emden::Status.Ok);
+    assert(emden::spatial_at(world, grid, -50, 900).status == emden::Status.Ok);
+    assert(emden::spatial_at(world, grid, 0, 0).status == emden::Status.Missing);
+    var tiny = emden::spatial(10, 10, 5, 1);
+    assert(emden::spatial_insert(tiny, cells[0], 1, 1) == emden::Status.Ok);
+    assert(emden::spatial_insert(tiny, cells[0], 2, 2) == emden::Status.Capacity);
+    var other = new_world(20, 2, 2);
+    assert(emden::spatial_at(other, tiny, 1, 1).status == emden::Status.WrongWorld);
+}
+
+fn exercise_bulk() {
+    var world = new_world(10, 20, 20);
+    var other = new_world(11, 20, 20);
+    var ids: emden::Entity[..] = [..20];
+    for i: i32 in 12 { ids.push(emden::spawn(world, Bundle { Position { i * 10 }, Speed { i } }).entity); }
+    let bare = emden::spawn(world).entity;
+    var snapshot: emden::Entity[..] = [..20];
+    assert(emden::collect(world, world.stores.position, snapshot) == emden::Status.Ok && snapshot.len == 12);
+    assert(emden::collect(other, world.stores.position, snapshot) == emden::Status.WrongWorld);
+    var small: emden::Entity[..] = [..5];
+    assert(emden::collect(world, world.stores.position, small) == emden::Status.Capacity && small.len == 5);
+    // Structural changes while walking a snapshot are fine.
+    var spawned = 0;
+    for entity in snapshot {
+        if !emden::is_alive(world, entity) { continue; }
+        var p = Position { 0 };
+        assert(emden::read(world, world.stores.position, entity, p) == emden::Status.Ok);
+        if p.x % 20 == 0 { assert(emden::despawn(world, entity) == emden::Status.Ok); }
+        else { assert(emden::spawn(world, Bundle { Position { p.x + 1 }, Speed { 0 } }).status == emden::Status.Ok); spawned++; }
+    }
+    assert(spawned == 6 && emden::count(world.stores.position) == 12);
+    // Bulk removal by predicate keeps every other component store consistent.
+    let removed = emden::despawn_where(world, world.stores.position, low_position);
+    assert(removed == 4 && emden::count(world.stores.position) == 8);
+    var rest = Position { 0 };
+    var cursor = emden::query(world, world.stores.position);
+    while true {
+        let o = emden::next(world, cursor, world.stores.position);
+        if o.status != emden::Status.Ok { break; }
+        assert(emden::read(world, world.stores.position, o.entity, rest) == emden::Status.Ok && rest.x >= 50);
+    }
+    assert(emden::count(world.stores.speed) == 8);
+    // The originals that survived (50 to 110 not on a 20 boundary) are despawned from the list; stale ones are skipped.
+    assert(emden::despawn_many(world, ids[..]) == 4);
+    assert(emden::despawn_all(world, world.stores.position) == 4);
+    assert(emden::count(world.stores.position) == 0 && emden::count(world.stores.speed) == 0);
+    assert(emden::is_alive(world, bare) && emden::entity_count(world) == 1);
+    assert(emden::despawn_all(other, world.stores.position) == 0);
+    assert(emden::despawn_many(world, ids[..]) == 0);
+    // Slots recycle after a bulk removal and old handles stay stale.
+    let again = emden::spawn(world, Bundle { Position { 1 }, Speed { 1 } });
+    assert(again.status == emden::Status.Ok && emden::entity_status(world, ids[0]) == emden::Status.StaleEntity);
+}
+
 struct Model { entity: emden::Entity = emden::Entity { .. }, alive: bool = false, present: bool = false, position: i32 = 0 }
 
 fn exercise_model() {
@@ -247,6 +362,8 @@ fn main() {
     exercise_selection();
     exercise_changes();
     exercise_queue();
+    exercise_spatial();
+    exercise_bulk();
     exercise_model();
-    print("Emden core, query, FIFO, and model checks passed");
+    print("Emden core, query, FIFO, spatial, bulk, and model checks passed");
 }
