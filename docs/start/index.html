@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="An entity component system library for Goose with typed component storage, queries, and deferred commands.">
+  <meta name="description" content="An entity component system library for Goose with typed component storage, queries, change tracking, deferred commands, a spatial index, and bulk operations.">
   <meta name="theme-color" content="#101419">
   <meta property="og:title" content="Quickstart · Emden">
-  <meta property="og:description" content="An entity component system library for Goose with typed component storage, queries, and deferred commands.">
+  <meta property="og:description" content="An entity component system library for Goose with typed component storage, queries, change tracking, deferred commands, a spatial index, and bulk operations.">
 
   <title>Quickstart · Emden</title>
   <link rel="canonical" href="https://aviorstudio.github.io/emden/start/">
@@ -29,13 +29,16 @@
     <nav aria-label="On this page">
       <a href="#install">Install Goose</a>
       <a href="#move">Move an entity</a>
+      <a href="#clone">Run the repository examples</a>
+      <a href="#what-next">What next</a>
     </nav>
   </aside>
   <article class="article">
     <h1 class="visually-hidden">Quickstart</h1>
 <section id="setup">
   <h2 id="install">Install Goose</h2>
-  <p>Install <a href="https://github.com/aardappel/goose/releases/tag/v2026.4">Goose v2026.4</a> and put <code>goose</code> on your PATH. Run <code>goose --version</code> to check your installation.</p>
+  <p>Install <a href="https://github.com/aardappel/goose/releases/tag/v2026.4">Goose v2026.4</a> and put <code>goose</code> on your PATH. Run <code>goose --version</code> to check your installation. Emden is a Goose package, so there is nothing else to install, and <code>goose run</code> needs no C compiler.</p>
+  <div class="listing"><div class="listing-bar"><strong><span class="terminal-icon" aria-hidden="true"></span>Terminal</strong><button type="button" class="copy" data-copy aria-label="Copy command" hidden></button></div><pre tabindex="0"><code>goose --version</code></pre></div>
 </section>
 <section id="first-world">
   <h2 id="move">Move an entity</h2>
@@ -77,6 +80,35 @@ fn main() {
 }</code></pre></div>
   <p><a href="../assets/movement.goose" download>Download movement.goose</a></p>
   <figure class="output"><figcaption class="command-bar"><span class="terminal-prompt" aria-hidden="true">$</span><code>goose run movement.goose</code><button type="button" class="copy" data-copy aria-label="Copy launch command" hidden></button></figcaption><pre>Position after two steps: 8</pre></figure>
+  <h3 id="how-it-works">How it works</h3>
+  <p>The schema <code>MovementStores</code> has one <code>Store</code> per component column. <code>world</code> takes an owner ID and an entity capacity, and each <code>store</code> a capacity and a row count. <code>spawn</code> checks a <code>Body</code> bundle against those columns. <code>join</code> visits the entities that have both components, and <code>read</code> and <code>replace</code> copy values out of and back into a store. Operations return a <code>Status</code> you check; <a href="../docs/#status-codes">see what each one means</a>.</p>
+</section>
+<section id="repository">
+  <h2 id="clone">Run the repository examples</h2>
+  <p>Clone Emden to run the spatial index, the grid skirmish, and the benchmark. The Mise tasks pin Goose for you. Without Mise, run the files with <code>goose run</code>.</p>
+  <div class="listing"><div class="listing-bar"><strong><span class="terminal-icon" aria-hidden="true"></span>Terminal</strong><button type="button" class="copy" data-copy aria-label="Copy commands" hidden></button></div><pre tabindex="0"><code>git clone https://github.com/aviorstudio/emden.git
+cd emden
+mise trust
+mise run setup
+mise run example:spatial
+mise run example:replay
+mise run example:grid</code></pre></div>
+  <figure class="output"><figcaption class="command-bar"><span class="terminal-prompt" aria-hidden="true">$</span><code>mise run example:spatial</code><button type="button" class="copy" data-copy aria-label="Copy command" hidden></button></figcaption><pre>Units within 12 of (24, 0): 2
+Weak units removed: 6
+Units left: 2</pre></figure>
+  <p>The spatial index and bulk operations are on <code>main</code> and are not in the v0.0.1 release. To use them in your own program, import <code>aviorstudio/emden@main</code> or pin a commit instead of the release tag.</p>
+</section>
+<section id="next">
+  <h2 id="what-next">What next</h2>
+  <p>You have a world, a typed component pair, and a join. Everything else builds on the same few calls.</p>
+  <dl class="api-map">
+    <div><dt><a href="../docs/#ownership">Worlds and entities</a></dt><dd>Owner IDs, generational handles, and what each status means.</dd></div>
+    <div><dt><a href="../docs/#selections">Selections and filters</a></dt><dd>Copy several components at once and require or exclude others.</dd></div>
+    <div><dt><a href="../docs/#deferred">Command queues</a></dt><dd>Queue structural edits during a pass and flush them in order.</dd></div>
+    <div><dt><a href="../docs/#histories">Change tracking</a></dt><dd>Let a renderer or network layer read what changed.</dd></div>
+    <div><dt><a href="../docs/#spatial-index">Spatial index</a></dt><dd>Find the entities in a rectangle, a radius, or at a point.</dd></div>
+    <div><dt><a href="../docs/#api-reference">API reference</a></dt><dd>Every type and function with its signature and errors.</dd></div>
+  </dl>
 </section>
 <div class="next-page"><a class="button primary" href="../docs/">Explore the docs</a><a href="../docs/#examples">Run the examples</a></div>
 
