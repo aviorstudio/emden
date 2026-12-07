@@ -1,15 +1,15 @@
-<!-- Generated from private documentation source. Do not edit directly. Source SHA256: b2a77f0c56cc09d6947f853ef94ad5c10a0407aeea334df964f778592909976d -->
+<!-- Generated from private documentation source. Do not edit directly. Source SHA256: ef798036f87abc689191763920127dc854323e542dee40b6106d03c142eff007 -->
 
 # Emden
 
-Emden is an entity component system written entirely in Goose. The caller owns each world and decides when to run its systems. The package uses the Goose standard library and runs in a terminal, a server, or a game host. [Documentation](https://aviorstudio.github.io/emden/)
+Emden is an entity component system written entirely in Goose. The caller owns each world and decides when to run its systems. The package uses the Goose standard library and runs in a terminal, a server, or a game host. [Documentation](https://nicodes.github.io/emden/)
 
 ## Use Emden
 
-Install [Goose v2026.4](https://github.com/aardappel/goose/releases/tag/v2026.4). Import [Emden v0.1.0](https://github.com/aviorstudio/emden/releases/tag/v0.1.0) in the entry file of your application.
+Install [Goose v2026.4](https://github.com/aardappel/goose/releases/tag/v2026.4). Import [Emden v0.1.0](https://github.com/nicodes/emden/releases/tag/v0.1.0) in the entry file of your application.
 
 ```goose
-import emden from "aviorstudio/emden@v0.1.0";
+import emden from "nicodes/emden@v0.1.0";
 ```
 
 Define a schema with one typed store per component. Construct the world with a nonzero owner ID and an entity capacity. See [the movement example](examples/movement.goose) for spawning a bundle, joining two stores, and updating a component.
