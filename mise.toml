@@ -47,7 +47,7 @@ sed 's|^import emden from "\.\.";|import emden from "aviorstudio/emden@v0.1.0";|
 cmp docs/assets/movement.goose "$scratch/published.goose"
 mkdir "$scratch/emden" "$scratch/client"
 cp -R emden.goose emden.build src "$scratch/emden/"
-sed 's|^import emden from "aviorstudio/emden@v0\.0\.1";|import emden from "../emden";|' \
+sed 's|^import emden from "aviorstudio/emden@v0\.1\.0";|import emden from "../emden";|' \
   docs/assets/movement.goose > "$scratch/client/movement.goose"
 printf '%s\n' 'Position after two steps: 8' > "$scratch/expected.txt"
 (cd "$scratch/client" && goose run --offline --debug movement.goose) | tr -d '\r' > "$scratch/movement.txt"
