@@ -42,8 +42,8 @@
 </section>
 <section id="first-world">
   <h2 id="move">Move an entity</h2>
-  <p>Save the example as <code>movement.goose</code>. The first run fetches <a href="https://github.com/aviorstudio/emden/releases/tag/v0.0.1">Emden v0.0.1</a> by its release tag.</p>
-  <div class="listing"><div class="listing-bar"><strong><span class="file-icon" aria-hidden="true"></span>movement.goose</strong><button type="button" class="copy" data-copy aria-label="Copy movement.goose" hidden></button></div><pre tabindex="0"><code>import emden from &quot;aviorstudio/emden@v0.0.1&quot;;
+  <p>Save the example as <code>movement.goose</code>. The first run fetches <a href="https://github.com/aviorstudio/emden/releases/tag/v0.1.0">Emden v0.1.0</a> by its release tag. Read the <a href="https://github.com/aviorstudio/emden/releases/tag/v0.1.0">release notes</a> for what it includes.</p>
+  <div class="listing"><div class="listing-bar"><strong><span class="file-icon" aria-hidden="true"></span>movement.goose</strong><button type="button" class="copy" data-copy aria-label="Copy movement.goose" hidden></button></div><pre tabindex="0"><code>import emden from &quot;aviorstudio/emden@v0.1.0&quot;;
 
 struct Position { x: i32 }
 struct Velocity { x: i32 }
@@ -96,7 +96,7 @@ mise run example:grid</code></pre></div>
   <figure class="output"><figcaption class="command-bar"><span class="terminal-prompt" aria-hidden="true">$</span><code>mise run example:spatial</code><button type="button" class="copy" data-copy aria-label="Copy command" hidden></button></figcaption><pre>Units within 12 of (24, 0): 2
 Weak units removed: 6
 Units left: 2</pre></figure>
-  <p>The spatial index and bulk operations are on <code>main</code> and are not in the v0.0.1 release. To use them in your own program, import <code>aviorstudio/emden@main</code> or pin a commit instead of the release tag.</p>
+  <p>The spatial index and bulk operations are part of the v0.1.0 release, so the same <code>aviorstudio/emden@v0.1.0</code> import covers them. To pin a different revision, replace the tag with a full commit SHA.</p>
 </section>
 <section id="next">
   <h2 id="what-next">What next</h2>

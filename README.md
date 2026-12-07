@@ -1,4 +1,4 @@
-<!-- Generated from private documentation source. Do not edit directly. Source SHA256: 09aa9f3a445df86a754a9cc6d1c5045315d6a647841bd37dd570ec8fc504d485 -->
+<!-- Generated from private documentation source. Do not edit directly. Source SHA256: b2a77f0c56cc09d6947f853ef94ad5c10a0407aeea334df964f778592909976d -->
 
 # Emden
 
@@ -6,10 +6,10 @@ Emden is an entity component system written entirely in Goose. The caller owns e
 
 ## Use Emden
 
-Install [Goose v2026.4](https://github.com/aardappel/goose/releases/tag/v2026.4). Import [Emden v0.0.1](https://github.com/aviorstudio/emden/releases/tag/v0.0.1) in the entry file of your application.
+Install [Goose v2026.4](https://github.com/aardappel/goose/releases/tag/v2026.4). Import [Emden v0.1.0](https://github.com/aviorstudio/emden/releases/tag/v0.1.0) in the entry file of your application.
 
 ```goose
-import emden from "aviorstudio/emden@v0.0.1";
+import emden from "aviorstudio/emden@v0.1.0";
 ```
 
 Define a schema with one typed store per component. Construct the world with a nonzero owner ID and an entity capacity. See [the movement example](examples/movement.goose) for spawning a bundle, joining two stores, and updating a component.
