@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="An entity component system library for Goose with typed component storage, queries, and deferred commands.">
+  <meta name="description" content="An entity component system library for Goose with typed component storage, queries, change tracking, deferred commands, a spatial index, and bulk operations.">
   <meta name="theme-color" content="#101419">
   <meta property="og:title" content="Emden">
-  <meta property="og:description" content="An entity component system library for Goose with typed component storage, queries, and deferred commands.">
+  <meta property="og:description" content="An entity component system library for Goose with typed component storage, queries, change tracking, deferred commands, a spatial index, and bulk operations.">
 
   <title>Emden</title>
   <link rel="canonical" href="https://aviorstudio.github.io/emden/">
@@ -42,6 +42,26 @@
 ......
 Scout HP 4 · turn 2 · Outcome.Playing</pre>
   </figure>
+</section>
+
+<section class="wrap capabilities">
+  <style>
+    .capabilities { padding-block: 1rem 4rem; }
+    .capabilities h2 { margin-bottom: 1.2rem; font-size: clamp(1.7rem, 3vw, 2.28rem); letter-spacing: -.044em; }
+    .capabilities .api-map { max-width: 62rem; }
+    .capabilities .api-map a { color: var(--text); }
+  </style>
+  <h2 id="capabilities">What is in the box</h2>
+  <dl class="api-map">
+    <div><dt><a href="./docs/#world-model">Worlds and entities</a></dt><dd>Caller-owned worlds with generational entity handles that name their world, slot, and generation.</dd></div>
+    <div><dt><a href="./docs/#components-stores">Typed stores</a></dt><dd>Fixed-size component columns on bounded sparse sets, allocated once with explicit capacities.</dd></div>
+    <div><dt><a href="./docs/#passes">Queries and selections</a></dt><dd>Joins, and typed projections with presence and exclusion filters.</dd></div>
+    <div><dt><a href="./docs/#change-tracking">Change histories</a></dt><dd>Per-store bounded histories read by independent cursors.</dd></div>
+    <div><dt><a href="./docs/#command-queues">Command queues</a></dt><dd>FIFO flushes with one outcome per command.</dd></div>
+    <div><dt><a href="./docs/#spatial-index">Spatial index</a></dt><dd>A uniform grid with rectangle, radius, and point walks that survive despawns.</dd></div>
+    <div><dt><a href="./docs/#bulk-operations">Bulk operations</a></dt><dd>Snapshot a store’s entities and despawn all, many, or by predicate in one call.</dd></div>
+    <div><dt><a href="./docs/#host-integration">Any host</a></dt><dd>The same simulation runs in a terminal and in a Godot Goose host, and replays deterministically.</dd></div>
+  </dl>
 </section>
 
   </main>
