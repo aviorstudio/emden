@@ -52,37 +52,84 @@ def compilers():
                 cxx=capture(["c++", "--version"]).splitlines()[:1], rustc=capture(["rustc", "--version"]))
 
 
+CONFIGS = ("baseline", "native")  # the CPU target of every program: what a plain compiler gives, and -march=native
+
+
+def probe_flags(flag):
+    run_probe = subprocess.run(["cc", *flag, "-dM", "-E", "-x", "c", os.devnull], capture_output=True, text=True)
+    return run_probe.returncode == 0 and "__AVX2__" not in run_probe.stdout
+
+
+def cc_flags(config):
+    """C and C++ flags that fix the CPU target, the same for Goose's generated C and the C references.
+
+    Baseline is the compiler's default x86-64 (SSE2) target; Zig cc defaults to the host CPU instead, so it is
+    pinned with -mcpu=baseline. Native is -march=native."""
+    if config == "native":
+        return ["-march=native"]
+    if probe_flags(["-march=x86-64"]):
+        return ["-march=x86-64", "-mtune=generic"]
+    if probe_flags(["-mcpu=baseline"]):  # Zig cc does not parse -march=x86-64; baseline is its generic target
+        return ["-mcpu=baseline"]
+    return []
+
+
+def rust_flags(config):
+    return "-C target-cpu=native" if config == "native" else ""
+
+
+def toolchain(config):
+    """Environment whose `cc` and `c++` add the config's flags, for Goose's C build and the C references."""
+    flags = cc_flags(config)
+    shim = OUT / f"shim-{config}"
+    shim.mkdir(parents=True, exist_ok=True)
+    for name in ("cc", "c++"):
+        real = shutil.which(name)
+        if real:
+            script = shim / name
+            script.write_text('#!/bin/sh\nexec "%s" %s "$@"\n' % (real, " ".join(flags)))
+            script.chmod(0o755)
+    return dict(os.environ, PATH=str(shim) + os.pathsep + os.environ["PATH"]), flags
+
+
+def describe(config):
+    return dict(goose_cc="cc -O2 " + " ".join(cc_flags(config)), entt="c++ -O3 " + " ".join(cc_flags(config)),
+                rust="RUSTFLAGS='%s' (opt-level 3, lto)" % rust_flags(config), compiler_default_native=not probe_flags([]))
+
+
 def run(cmd, **kwargs):
     kwargs.setdefault("cwd", ROOT)
     return subprocess.run(cmd, check=True, **kwargs)
 
 
-def build_emden(source):
-    exe = OUT / "emden-bench"
-    run(["goose", "build", "--offline", str(source), "-o", str(exe)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+def build_emden(source, config):
+    exe = OUT / f"emden-bench-{config}"
+    env, _ = toolchain(config)
+    run(["goose", "build", "--offline", str(source), "-o", str(exe)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env)
     return [str(exe)]
 
 
-def build_entt():
-    cxx = shutil.which("c++") or shutil.which("clang++") or shutil.which("g++")
+def build_entt(config):
+    env, _ = toolchain(config)
+    cxx = shutil.which("c++", path=env["PATH"]) or shutil.which("clang++") or shutil.which("g++")
     if not cxx:
         return None
     src = OUT / "entt-src"
     if not src.exists():
         run(["git", "clone", "-q", "--depth", "1", "--branch", ENTT_TAG, "https://github.com/skypjack/entt.git", str(src)])
-    exe = OUT / "entt-bench"
+    exe = OUT / f"entt-bench-{config}"
     run([cxx, "-std=c++20", "-O3", "-DNDEBUG", "-fno-sanitize=undefined",
          "-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_NONE", "-I", str(src / "src"),
-         "benchmarks/reference/entt/bench.cpp", "-o", str(exe)])
+         "benchmarks/reference/entt/bench.cpp", "-o", str(exe)], env=env)
     return [str(exe)]
 
 
-def build_rust(binary):
+def build_rust(binary, config):
     if not shutil.which("cargo"):
         return None
-    env = dict(os.environ, CARGO_TARGET_DIR=str(OUT / "rust-target"))
+    env = dict(os.environ, CARGO_TARGET_DIR=str(OUT / f"rust-target-{config}"), RUSTFLAGS=rust_flags(config))
     run(["cargo", "build", "--release", "--bin", binary], cwd=ROOT / "benchmarks" / "reference" / "rust", env=env)
-    return [str(OUT / "rust-target" / "release" / binary)]
+    return [str(OUT / f"rust-target-{config}" / "release" / binary)]
 
 
 def timed(cmd, cpus, args):
@@ -104,13 +151,14 @@ def main():
     parser.add_argument("--programs", default="emden,entt,hecs,bevy")
     parser.add_argument("--emden-source", default="benchmarks/ecs.goose")
     parser.add_argument("--label", default="emden")
+    parser.add_argument("--config", default="baseline", choices=CONFIGS, help="CPU target of every program: generic x86-64 (the default, and the only one published) or native")
     parser.add_argument("--record", action="store_true", help="write benchmarks/results/<date>-<version>.json")
     parser.add_argument("--version", default="")
     args = parser.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
     wanted = args.programs.split(",")
-    builders = {"emden": lambda: build_emden(ROOT / args.emden_source), "entt": build_entt,
-                "hecs": lambda: build_rust("hecs_bench"), "bevy": lambda: build_rust("bevy_bench")}
+    builders = {"emden": lambda: build_emden(ROOT / args.emden_source, args.config), "entt": lambda: build_entt(args.config),
+                "hecs": lambda: build_rust("hecs_bench", args.config), "bevy": lambda: build_rust("bevy_bench", args.config)}
     programs = {}
     for name in wanted:
         cmd = builders[name]()
@@ -145,7 +193,7 @@ def main():
         target.write_text(json.dumps(dict(
             project="emden", version=args.version or None, commit=capture(["git", "rev-parse", "HEAD"]),
             date=datetime.date.today().isoformat(), pinning=args.cpus or "none", rounds=args.rounds, machine=machine(),
-            compilers=compilers(), references=REFERENCES, unit="ns per entity", raw=result, medians=medians,
+            compilers=compilers(), references=REFERENCES, configuration=args.config, flags=describe(args.config), unit="ns per entity", raw=result, medians=medians,
             spread_min_max=spreads, bytes_per_entity=memory), indent=1))
     columns = list(programs)
     print("ns per entity (median [min-max] over %d interleaved rounds)\n" % args.rounds)
