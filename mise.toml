@@ -23,6 +23,7 @@ run = [
     "goose check --offline examples/spatial.goose",
     "goose check --offline examples/grid/cli.goose",
     "goose check --offline examples/benchmark.goose",
+    "goose check --offline bench/ecs.goose",
 ]
 
 [tasks.lint]
@@ -110,5 +111,10 @@ printf '%s\n' 'Godot and CLI replays match'
 '''
 
 [tasks.bench]
+description = "Compare Emden with EnTT, hecs and bevy_ecs (set BENCH_CPUS to pin cores)"
+shell = "bash -c"
+run = 'python3 bench/bench.py --cpus "${BENCH_CPUS:-}" "$@"'
+
+[tasks."bench:example"]
 description = "Measure a direct loop, a checked join, and entity churn"
 run = "goose run --offline examples/benchmark.goose"
