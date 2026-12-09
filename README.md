@@ -1,4 +1,4 @@
-<!-- Generated from private documentation source. Do not edit directly. Source SHA256: ef798036f87abc689191763920127dc854323e542dee40b6106d03c142eff007 -->
+<!-- Generated from private documentation source. Do not edit directly. Source SHA256: 0d58217fdfa8ca88845fb10e204cad3cd3511900d3049793746b959609477d25 -->
 
 # Emden
 
@@ -6,10 +6,10 @@ Emden is an entity component system written entirely in Goose. The caller owns e
 
 ## Use Emden
 
-Install [Goose v2026.4](https://github.com/aardappel/goose/releases/tag/v2026.4). Import [Emden v0.1.0](https://github.com/nicodes/emden/releases/tag/v0.1.0) in the entry file of your application.
+Install [Goose v2026.4](https://github.com/aardappel/goose/releases/tag/v2026.4). Import [Emden v0.2.0](https://github.com/nicodes/emden/releases/tag/v0.2.0) in the entry file of your application.
 
 ```goose
-import emden from "nicodes/emden@v0.1.0";
+import emden from "nicodes/emden@v0.2.0";
 ```
 
 Define a schema with one typed store per component. Construct the world with a nonzero owner ID and an entity capacity. See [the movement example](examples/movement.goose) for spawning a bundle, joining two stores, and updating a component.
@@ -20,6 +20,7 @@ Define a schema with one typed store per component. Construct the world with a n
 | `spawn`, `despawn`, `is_alive`, `entity_status` | Create, free, and validate world-local entity handles. |
 | `insert`, `read`, `replace`, `remove`, `has` | Work with fixed-size component values. Reads copy into a caller-owned variable. |
 | `query`, `join`, `next` | Walk one store or their intersection. Structural changes invalidate cursors. |
+| `each` | Visit the components of every entity that has all of one, two or three stores through writable references, with no handle or lookup per component. The fastest walk, and it cannot be invalidated. |
 | `select<Projection>`, `next` | Copy typed values from any set of stores into a projection. Match stores by field name and apply `Presence.With` and `Presence.Without` filters. |
 | `changes`, `next_change` | Read added, updated, and removed records from an optional bounded per-store history. |
 | `spatial`, `spatial_insert`, `spatial_area`, `spatial_near`, `spatial_at`, `spatial_next` | Index entities by integer position in a uniform grid, then find the live entities in a rectangle, within a radius or at a point. Walks survive despawns. |
@@ -72,6 +73,6 @@ mise run setup
 mise run check
 ```
 
-`mise run build` type-checks the package and examples. `mise run test` exercises storage, queries, FIFO commands, a randomized reference model, the replay fixture, and a separate offline consumer. Run `mise run bench` for the direct-loop, checked-join, and churn baseline. For the optional host, use `GODOT_GOOSE_DIR` and `GODOT_EXECUTABLE` with `mise run build:godot`, then `mise run test:godot` to compare the native and headless replays.
+`mise run build` type-checks the package and examples. `mise run test` exercises storage, queries, FIFO commands, a randomized reference model, the replay fixture, and a separate offline consumer. Run `mise run bench` to compare Emden with EnTT, hecs and bevy_ecs (set `BENCH_CPUS` to pin cores), or `mise run bench:example` for the direct-loop, checked-join, and churn baseline. For the optional host, use `GODOT_GOOSE_DIR` and `GODOT_EXECUTABLE` with `mise run build:godot`, then `mise run test:godot` to compare the native and headless replays.
 
 The project is available under the [MIT License](LICENSE).

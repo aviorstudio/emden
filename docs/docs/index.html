@@ -38,6 +38,7 @@
 <a href="#entities">Reading and writing components</a></div></details>
       <details open><summary>Queries and selections</summary><div class="on-page-subsections" role="group" aria-label="Queries and selections topics"><a href="#passes">Query and join</a>
 <a href="#selections">Typed selections and filters</a>
+<a href="#each-walks">In-place walks with each</a>
 <a href="#invalidation">Invalidation and ordering</a></div></details>
       <details open><summary>Change tracking</summary><div class="on-page-subsections" role="group" aria-label="Change tracking topics"><a href="#change-tracking">Histories and cursors</a>
 <a href="#recovery">Recovering from lost changes</a></div></details>
@@ -63,7 +64,8 @@
 <a href="#api-change-tracking">Change tracking</a>
 <a href="#api-commands">Command queues</a>
 <a href="#api-spatial-index">Spatial index</a>
-<a href="#api-bulk-operations">Bulk operations</a></div></details>
+<a href="#api-bulk-operations">Bulk operations</a>
+<a href="#api-in-place-walks">In-place walks</a></div></details>
     </nav>
   </aside>
   <article class="article">
@@ -147,7 +149,7 @@
   <p>Pick an owner ID that is unique among the worlds whose handles your application can still hold, and give <code>reset</code> a new one. The ID is for Emden’s checks only. Use your own IDs for saves, networking, and presentation.</p>
   <h3 id="lifecycle">Spawn, despawn, and reuse</h3>
   <p><code>spawn(world)</code> returns an <code>Outcome</code> with a new empty entity or <code>Capacity</code>. <code>despawn</code> removes every component and frees the slot with a higher generation. The next entity can reuse the slot but never matches the old handle. <code>entity_status</code> and <code>is_alive</code> check a handle against the world.</p>
-  <div class="listing"><div class="listing-bar"><strong><span class="file-icon" aria-hidden="true"></span>world.goose</strong><button type="button" class="copy" data-copy aria-label="Copy world.goose" hidden></button></div><pre tabindex="0"><code>import emden from "nicodes/emden@v0.1.0";
+  <div class="listing"><div class="listing-bar"><strong><span class="file-icon" aria-hidden="true"></span>world.goose</strong><button type="button" class="copy" data-copy aria-label="Copy world.goose" hidden></button></div><pre tabindex="0"><code>import emden from "nicodes/emden@v0.2.0";
 
 struct Position { x: i32, y: i32 }
 struct Schema { position: emden::Store&lt;Position&gt; }
@@ -210,7 +212,7 @@ fifth spawn: Status.Capacity</pre></figure>
   <p>A schema is a Goose struct with one <code>Store&lt;T&gt;</code> per component column. Use fixed-size component values. A tag is a <code>Store&lt;bool&gt;</code>, where presence carries the meaning. Build each store with <code>store&lt;T&gt;(entity_capacity, capacity, change_capacity)</code>: the entity capacity must equal the world’s, the row capacity can be smaller for rare components, and a change capacity above zero turns on <a href="#changes">change tracking</a>. Reach a store as <code>world.stores.column</code> and operate on it through the API instead of reading its fields.</p>
   <h3 id="entities">Reading and writing components</h3>
   <p><code>insert</code> adds a missing component, <code>replace</code> overwrites a present one, <code>remove</code> deletes one, <code>has</code> checks presence, and <code>read</code> copies the value into a variable you own. To create an entity with several components, spawn a bundle: a struct whose field names and types match the target columns. <code>spawn(world, bundle)</code> checks the entity budget, each store’s room and each field name before it writes anything.</p>
-  <div class="listing"><div class="listing-bar"><strong><span class="file-icon" aria-hidden="true"></span>components.goose</strong><button type="button" class="copy" data-copy aria-label="Copy components.goose" hidden></button></div><pre tabindex="0"><code>import emden from "nicodes/emden@v0.1.0";
+  <div class="listing"><div class="listing-bar"><strong><span class="file-icon" aria-hidden="true"></span>components.goose</strong><button type="button" class="copy" data-copy aria-label="Copy components.goose" hidden></button></div><pre tabindex="0"><code>import emden from "nicodes/emden@v0.2.0";
 
 struct Position { x: i32, y: i32 }
 struct Health { points: i32 }
@@ -279,7 +281,7 @@ frozen rows: 2</pre></figure>
   <p><code>query</code> visits every entity with one component. <code>join</code> visits those with two, driving from whichever store has fewer rows. Pass the same stores to <code>next</code>. Each call returns an <code>Outcome</code>: <code>Ok</code> with the entity, or <code>Done</code> at the end. Read or replace values through the entity.</p>
   <h3 id="selections">Typed selections and filters</h3>
   <p>For several components at once, declare a projection struct whose field names and types match stores. <code>select&lt;Projection&gt;(world)</code> then <code>next(world, cursor, values)</code> copies the matching values into your variable and returns the entity. Add a filter struct with <code>Presence.With</code> or <code>Presence.Without</code> fields, named after stores, for components the entity must have or must not have but you do not need the value of. Emden drives from the smallest required store. A projection or filter field that names no store makes every <code>next</code> report <code>WrongQuery</code>.</p>
-  <div class="listing"><div class="listing-bar"><strong><span class="file-icon" aria-hidden="true"></span>queries.goose</strong><button type="button" class="copy" data-copy aria-label="Copy queries.goose" hidden></button></div><pre tabindex="0"><code>import emden from "nicodes/emden@v0.1.0";
+  <div class="listing"><div class="listing-bar"><strong><span class="file-icon" aria-hidden="true"></span>queries.goose</strong><button type="button" class="copy" data-copy aria-label="Copy queries.goose" hidden></button></div><pre tabindex="0"><code>import emden from "nicodes/emden@v0.2.0";
 
 struct Position { x: i32 }
 struct Velocity { x: i32 }
@@ -340,6 +342,51 @@ mover 1 at x=10 speed 1
 mover 2 at x=20 speed 2
 selection ended: Status.Done
 after despawn: Status.Invalidated</pre></figure>
+  <h3 id="each-walks">In-place walks with each</h3>
+  <p><code>each(world, a) { x =&gt; ... }</code>, and the two- and three-store forms, visit the components of every entity that has all the stores and hand the block writable references to the values. There is no handle, <code>Status</code> or sparse lookup per component, so it is the fastest way to run a system over components, and the block cannot reach the world, so it cannot spawn, despawn or insert and nothing can invalidate the walk. The smallest store drives. A store with change tracking records <code>Updated</code> for each visited entity, because the block may have written. Pass different stores; use <code>select</code> when you need the entity handle or presence filters.</p>
+  <div class="listing"><div class="listing-bar"><strong><span class="file-icon" aria-hidden="true"></span>each.goose</strong><button type="button" class="copy" data-copy aria-label="Copy each.goose" hidden></button></div><pre tabindex="0"><code>import emden from "nicodes/emden@v0.2.0";
+
+struct Position { x: f32, y: f32 }
+struct Velocity { x: f32, y: f32 }
+struct Frozen { reason: i32 }
+struct Schema {
+    position: emden::Store&lt;Position&gt;,
+    velocity: emden::Store&lt;Velocity&gt;,
+    frozen:   emden::Store&lt;Frozen&gt;,
+}
+struct Body { position: Position, velocity: Velocity }
+
+fn main() {
+    var world = emden::world&lt;Schema&gt;(1, 8) {
+        Schema { emden::store&lt;Position&gt;(8, 8), emden::store&lt;Velocity&gt;(8, 8), emden::store&lt;Frozen&gt;(8, 2) }
+    };
+    for i: i32 in 5 {
+        let body = emden::spawn(world, Body { Position { i * 10, 0 }, Velocity { 1, 2 } }).entity;
+        if i % 2 == 1 { emden::insert(world, world.stores.frozen, body, Frozen { i }); }
+    }
+    // One component: every holder, through a writable reference.
+    var total: f32 = 0;
+    emden::each(world, world.stores.position) { position =&gt; total += position.x; };
+    print("sum of x: ", total);
+
+    // Two components: only entities that have both. The block writes straight into the store.
+    emden::each(world, world.stores.position, world.stores.velocity) { position, velocity =&gt;
+        position.x += velocity.x;
+        position.y += velocity.y;
+    };
+
+    // Three: here the entities that are also frozen (the smallest store drives the walk).
+    var hits = 0;
+    emden::each(world, world.stores.position, world.stores.velocity, world.stores.frozen) { position, velocity, frozen =&gt;
+        hits++;
+        print("frozen ", frozen.reason, " at x=", position.x, " y=", position.y);
+    };
+    print("frozen walked: ", hits);
+}</code></pre></div>
+  <figure class="output"><figcaption class="command-bar"><span class="terminal-prompt" aria-hidden="true">$</span><code>goose run each.goose</code><button type="button" class="copy" data-copy aria-label="Copy command" hidden></button></figcaption><pre>sum of x: 100.0
+frozen 1 at x=11.0 y=2.0
+frozen 3 at x=31.0 y=2.0
+frozen walked: 2</pre></figure>
   <h3 id="invalidation">Invalidation and ordering</h3>
   <p>Any spawn, despawn, insert, or remove invalidates open queries and selections, and the next call returns <code>Invalidated</code>. Loops should stop on any status other than <code>Ok</code>, not just <code>Done</code>. To change structure during a pass, queue the edits (see <a href="#commands">Command queues</a>) or <a href="#bulk">collect a snapshot</a> first, then start a fresh query.</p>
   <p>Visit order follows the driving store’s dense rows. It is deterministic for a given sequence of operations, but removals reorder rows and spawn order is not preserved. If outcomes depend on order, sort by a stable ID you keep in a component.</p>
@@ -349,7 +396,7 @@ after despawn: Status.Invalidated</pre></figure>
   <h3 id="histories">Histories and cursors</h3>
   <p>Give a store a nonzero third argument, <code>store&lt;T&gt;(entities, rows, history)</code>, and it keeps a ring of its last <code>history</code> changes: <code>Added</code> for inserts and bundle spawns, <code>Updated</code> for <code>replace</code>, and <code>Removed</code> for <code>remove</code> and <code>despawn</code>. Each change names the entity handle. The current value is in the store. Histories are per store and cost nothing when the capacity is zero.</p>
   <p><code>changes(store)</code> creates a cursor at the current end, or at the oldest retained change with <code>ChangeStart.Oldest</code>. Cursors are independent values, so a renderer and an auditor each keep their own. <code>next_change</code> returns <code>Ok</code> with a change, or <code>Done</code> when caught up.</p>
-  <div class="listing"><div class="listing-bar"><strong><span class="file-icon" aria-hidden="true"></span>changes.goose</strong><button type="button" class="copy" data-copy aria-label="Copy changes.goose" hidden></button></div><pre tabindex="0"><code>import emden from "nicodes/emden@v0.1.0";
+  <div class="listing"><div class="listing-bar"><strong><span class="file-icon" aria-hidden="true"></span>changes.goose</strong><button type="button" class="copy" data-copy aria-label="Copy changes.goose" hidden></button></div><pre tabindex="0"><code>import emden from "nicodes/emden@v0.2.0";
 
 struct Position { x: i32 }
 struct Schema { position: emden::Store&lt;Position&gt; }
@@ -404,7 +451,7 @@ render: caught up</pre></figure>
   <h2 id="command-queues">Command queues</h2>
   <h3 id="deferred">Deferred structural edits</h3>
   <p>Define an enum for the edits your application queues. Construct a bounded <code>queue&lt;Command&gt;</code>, <code>enqueue</code> during a pass, and call <code>flush(world, queue, apply)</code> after it. <code>apply</code> is an ordinary function you name; it takes the world and one command and returns an <code>Outcome</code>. The queue is FIFO and <code>enqueue</code> returns <code>Capacity</code> when it is full.</p>
-  <div class="listing"><div class="listing-bar"><strong><span class="file-icon" aria-hidden="true"></span>commands.goose</strong><button type="button" class="copy" data-copy aria-label="Copy commands.goose" hidden></button></div><pre tabindex="0"><code>import emden from "nicodes/emden@v0.1.0";
+  <div class="listing"><div class="listing-bar"><strong><span class="file-icon" aria-hidden="true"></span>commands.goose</strong><button type="button" class="copy" data-copy aria-label="Copy commands.goose" hidden></button></div><pre tabindex="0"><code>import emden from "nicodes/emden@v0.2.0";
 
 struct Health { points: i32 }
 struct Schema { health: emden::Store&lt;Health&gt; }
@@ -458,7 +505,7 @@ queued after flush: 0, entities: 1</pre></figure>
   <p>Rebuild it when positions change: <code>spatial_clear</code>, then <code>spatial_insert</code> for each entity. The same entity may be inserted more than once. Choose a cell size near the typical query radius.</p>
   <h3 id="spatial-walks">Rectangle, radius, and point walks</h3>
   <p><code>spatial_area</code> walks an inclusive rectangle. <code>spatial_near</code> walks a radius by exact squared distance, not just by cell. <code>spatial_at</code> returns the first live entity at a point, or <code>Missing</code>. Advance walks with <code>spatial_next(world, index, cursor)</code>, which returns the entity and the position it was indexed at. The order of hits is unspecified.</p>
-  <div class="listing"><div class="listing-bar"><strong><span class="file-icon" aria-hidden="true"></span>spatial.goose</strong><button type="button" class="copy" data-copy aria-label="Copy spatial.goose" hidden></button></div><pre tabindex="0"><code>import emden from "nicodes/emden@v0.1.0";
+  <div class="listing"><div class="listing-bar"><strong><span class="file-icon" aria-hidden="true"></span>spatial.goose</strong><button type="button" class="copy" data-copy aria-label="Copy spatial.goose" hidden></button></div><pre tabindex="0"><code>import emden from "nicodes/emden@v0.2.0";
 
 struct Position { x: i32, y: i32 }
 struct Schema { position: emden::Store&lt;Position&gt; }
@@ -521,7 +568,7 @@ stale walk: Status.Invalidated</pre></figure>
   <h3 id="bulk-collect">Snapshots and bulk removal</h3>
   <p>Bulk operations do a structural change in one call, so you never hold a query cursor across it. <code>collect</code> appends the entities that have a component to an <code>Entity[..]</code> list you own. Walk that list while you spawn and despawn, and check <code>is_alive</code> for entries an earlier step removed. If the list fills first, <code>collect</code> returns <code>Capacity</code> and keeps what fit.</p>
   <p><code>despawn_all(world, store)</code> removes every entity with the component. <code>despawn_where(world, store, predicate)</code> removes those whose component satisfies a named function. <code>despawn_many(world, list[..])</code> removes each live entity in a list and skips stale ones. All three return how many entities they removed, and all clean up every store the entities were in.</p>
-  <div class="listing"><div class="listing-bar"><strong><span class="file-icon" aria-hidden="true"></span>bulk.goose</strong><button type="button" class="copy" data-copy aria-label="Copy bulk.goose" hidden></button></div><pre tabindex="0"><code>import emden from "nicodes/emden@v0.1.0";
+  <div class="listing"><div class="listing-bar"><strong><span class="file-icon" aria-hidden="true"></span>bulk.goose</strong><button type="button" class="copy" data-copy aria-label="Copy bulk.goose" hidden></button></div><pre tabindex="0"><code>import emden from "nicodes/emden@v0.2.0";
 
 struct Health { points: i32 }
 struct Marker { tag: i32 }
@@ -644,12 +691,23 @@ godot --path .build/godot/emden_grid</code></pre></div>
   </table>
   <p>The entity capacity is at most 4,294,967,295. Size the world for the peak entity count, size each store for the peak number of entities with that component, and size queues and histories for the busiest frame. Components should be plain fixed-size values; keep links between entities as <code>Entity</code> handles.</p>
   <h3 id="benchmark">Performance baseline</h3>
-  <p><code>mise run bench</code> compares a direct indexed loop with a join and checked reads over 8,192 entities, 4,096 of which move, for 100 passes. It also times despawn, slot reuse, and reinsertion for the 4,096 moving entities. Both read paths verify matching checksums.</p>
-  <figure class="output"><figcaption class="command-bar"><span class="terminal-prompt" aria-hidden="true">$</span><code>mise run bench</code><button type="button" class="copy" data-copy aria-label="Copy command" hidden></button></figcaption><pre>Checksum 1677312000 over 100 passes
-Direct indexed loop: 493294 ns
-Emden join and checked reads: 22988693 ns
-Emden despawn, reuse and reinsert (4096 entities): 995786 ns</pre></figure>
-  <p>That run, on one development machine under <code>goose run</code>, is roughly 1 ns per row for the direct loop and 56 ns per row for the join with a checked read, and about 240 ns per despawn, respawn, and two inserts. Treat the numbers as a baseline for comparing your own changes, since timings vary between machines. The join pays for validating the handle, the world, and the component on every read; the direct loop reads a bare array. Prefer one <code>select</code> over a join plus several reads when you need many components, and keep hot loops free of structural changes.</p>
+  <p><code>mise run bench</code> builds <code>bench/ecs.goose</code> and development-only reference programs for EnTT (C++, a sparse-set ECS like Emden), hecs and bevy_ecs (Rust, archetype-based). Every program runs the same workloads at 10,000, 100,000 and 1,000,000 entities: spawn and despawn, add and remove a component, walks over one, two and three components, random access through shuffled handles, and change tracking. The harness runs the programs in turn, several rounds, and prints the median and spread of each measurement. Set <code>BENCH_CPUS</code> to pin the programs to cores. <code>mise run bench:example</code> runs the smaller direct-loop, checked-join and churn program.</p>
+  <p>Nanoseconds per entity at 100,000 entities (median of nine interleaved rounds, pinned cores, Goose 2026.4 built with clang 20 at <code>-O2</code>, EnTT v4.0.0 at <code>-O3</code>, Rust 1.95 release builds with LTO):</p>
+  <table class="status-table">
+    <thead><tr><th>Workload</th><th>Emden</th><th>EnTT</th><th>hecs</th><th>bevy_ecs</th></tr></thead>
+    <tbody>
+      <tr><td>Spawn with three components</td><td>26</td><td>45</td><td>30</td><td>31</td></tr>
+      <tr><td>Despawn with three components</td><td>24</td><td>40</td><td>16</td><td>62</td></tr>
+      <tr><td>Add or remove one component</td><td>6 to 7</td><td>11</td><td>18 to 28</td><td>38 to 51</td></tr>
+      <tr><td>Read one component through a handle (random order)</td><td>4</td><td>7</td><td>20</td><td>10</td></tr>
+      <tr><td>Walk one component</td><td>0.8 with <code>each</code></td><td>0.8</td><td>0.8</td><td>0.8</td></tr>
+      <tr><td>Walk two components</td><td>0.8 with <code>each</code>, 2.0 with <code>select</code></td><td>5.7</td><td>0.8</td><td>0.8</td></tr>
+      <tr><td>Walk three components</td><td>1.1 with <code>each</code>, 2.8 with <code>select</code></td><td>7.4</td><td>0.8</td><td>0.8</td></tr>
+      <tr><td>Update two components in place</td><td>1.2 with <code>each</code>, 5.9 with <code>select</code> and <code>replace</code></td><td>5.1</td><td>0.6</td><td>0.7</td></tr>
+      <tr><td>Update a tenth and drain the change records</td><td>6.5</td><td>10</td><td>no tracking</td><td>19</td></tr>
+    </tbody>
+  </table>
+  <p>A sparse set pays for structural changes once per component and for joins once per walk, so Emden spawns, adds, removes and looks up faster than the other three, trails hecs on despawn, and trails the archetype libraries on dense walks over several components, whose columns are contiguous for every entity of a shape. Timings vary between machines; treat the numbers as a way to compare your own changes. Prefer <code>each</code> for a system that updates components in place and <code>select</code> when you need handles or filters, and keep hot loops free of structural changes.</p>
 </section>
 <section id="determinism">
   <h2 id="determinism-replays">Determinism and replays</h2>
@@ -657,7 +715,7 @@ Emden despawn, reuse and reinsert (4096 entities): 995786 ns</pre></figure>
   <p>Emden has no hashing, randomness, clocks, or hidden global state. The same sequence of calls on a world of the same size produces the same handles, the same row order, the same visit order, and the same statuses. Slots are reused in last-freed order, generations only increase, queues are FIFO, and spatial walks depend only on the order of insertion. The owner ID changes what a handle compares equal to, but not the results of the operations.</p>
   <h3 id="replays">Recording and replaying inputs</h3>
   <p>Record the host’s inputs, feed them to your systems, and compare a canonical text view of the result. The program below runs one input list against two fresh worlds with different owner IDs and checks that the views match. The view shows storage order, with a swapped-in row first, which is why it should be rendered from a stable ID when order matters to players.</p>
-  <div class="listing"><div class="listing-bar"><strong><span class="file-icon" aria-hidden="true"></span>replay.goose</strong><button type="button" class="copy" data-copy aria-label="Copy replay.goose" hidden></button></div><pre tabindex="0"><code>import emden from "nicodes/emden@v0.1.0";
+  <div class="listing"><div class="listing-bar"><strong><span class="file-icon" aria-hidden="true"></span>replay.goose</strong><button type="button" class="copy" data-copy aria-label="Copy replay.goose" hidden></button></div><pre tabindex="0"><code>import emden from "nicodes/emden@v0.2.0";
 import os;
 
 struct Score { points: i32 }
@@ -733,10 +791,10 @@ mise run bench
 goose run examples/movement.goose
 goose run examples/grid/cli.goose -- r strike</code></pre></div>
   <dl class="api-map">
-    <div><dt>Movement</dt><dd>Joins position and velocity for two updates and prints the position. <a href="../assets/movement.goose" download>Download movement.goose</a>, which imports the <a href="https://github.com/nicodes/emden/releases/tag/v0.1.0">v0.1.0</a> release.</dd></div>
+    <div><dt>Movement</dt><dd>Joins position and velocity for two updates and prints the position. <a href="../assets/movement.goose" download>Download movement.goose</a>, which imports the <a href="https://github.com/nicodes/emden/releases/tag/v0.2.0">v0.2.0</a> release.</dd></div>
     <div><dt>Spatial</dt><dd><code>examples/spatial.goose</code> finds units near a point and removes the weak ones in bulk. It prints <code>Units within 12 of (24, 0): 2</code>, <code>Weak units removed: 6</code>, and <code>Units left: 2</code>.</dd></div>
     <div><dt>Grid skirmish</dt><dd>A turn-based game on a six-by-four board. Move the scout and strike adjacent sentries. It exercises selections, filters, commands, and change cursors, and runs in the terminal and in Godot.</dd></div>
-    <div><dt>Benchmark</dt><dd><code>examples/benchmark.goose</code> is the performance baseline above.</dd></div>
+    <div><dt>Benchmark</dt><dd><code>examples/benchmark.goose</code> is the small baseline and <code>bench/ecs.goose</code> the comparison above.</dd></div>
   </dl>
   <h3 id="develop">Develop Emden</h3>
   <p>The workspace pins Goose v2026.4 through Mise. <code>mise run help</code> lists the tasks and works offline.</p>
@@ -744,11 +802,12 @@ goose run examples/grid/cli.goose -- r strike</code></pre></div>
     <thead><tr><th>Command</th><th>What it does</th></tr></thead>
     <tbody>
       <tr><td><code>mise run setup</code></td><td>Installs the pinned Goose compiler.</td></tr>
-      <tr><td><code>mise run build</code></td><td>Type-checks the package and the movement, spatial, grid, and benchmark programs with <code>goose check --offline</code>.</td></tr>
+      <tr><td><code>mise run build</code></td><td>Type-checks the package and the movement, spatial, grid, and benchmark programs, including <code>bench/ecs.goose</code>, with <code>goose check --offline</code>.</td></tr>
       <tr><td><code>mise run lint</code></td><td>Checks formatting with <code>goose format --check .</code>.</td></tr>
-      <tr><td><code>mise run test</code></td><td>Runs the core tests (storage, queries, FIFO commands, spatial index, bulk operations, a randomized reference model), the spatial example, the grid replay fixture, and an offline consumer that imports a separate copy of the package and runs the movement download.</td></tr>
+      <tr><td><code>mise run test</code></td><td>Runs the core tests (storage, queries, FIFO commands, spatial index, bulk operations, in-place walks, a randomized reference model), the spatial example, the grid replay fixture, and an offline consumer that imports a separate copy of the package and runs the movement download.</td></tr>
       <tr><td><code>mise run check</code></td><td>Runs lint, build, and test, the same as the CI matrix on Linux, macOS, and Windows.</td></tr>
-      <tr><td><code>mise run bench</code></td><td>Runs the performance baseline.</td></tr>
+      <tr><td><code>mise run bench</code></td><td>Compares Emden with EnTT, hecs and bevy_ecs. Builds the references that have a toolchain and skips the rest.</td></tr>
+      <tr><td><code>mise run bench:example</code></td><td>Runs the small direct-loop, join and churn baseline.</td></tr>
       <tr><td><code>mise run example:movement</code>, <code>example:spatial</code>, <code>example:grid</code>, <code>example:replay</code></td><td>Run the examples.</td></tr>
       <tr><td><code>mise run build:godot</code></td><td>Builds the Godot adapter. Needs <code>GODOT_GOOSE_DIR</code> and <code>GODOT_EXECUTABLE</code>, plus CMake and a C toolchain.</td></tr>
       <tr><td><code>mise run test:godot</code></td><td>Runs the built adapter headless and checks that its replay matches the terminal replay. Needs <code>GODOT_EXECUTABLE</code>.</td></tr>
@@ -757,7 +816,7 @@ goose run examples/grid/cli.goose -- r strike</code></pre></div>
   <p>Running <code>mise run check</code> before a pull request is the fastest way to match what CI runs. Linux CI additionally builds the Godot adapter and compares replays.</p>
   <h3 id="troubleshooting">Troubleshooting</h3>
   <ul>
-    <li><strong>The first run fetches the package.</strong> Importing <code>nicodes/emden@v0.1.0</code> downloads it into <code>GOOSE_HOME</code> (default <code>~/.goose</code>), so the first run needs network access. The repository’s own tasks use <code>--offline</code> because they import the checkout.</li>
+    <li><strong>The first run fetches the package.</strong> Importing <code>nicodes/emden@v0.2.0</code> downloads it into <code>GOOSE_HOME</code> (default <code>~/.goose</code>), so the first run needs network access. The repository’s own tasks use <code>--offline</code> because they import the checkout.</li>
     <li><strong><code>goose run</code> needs no C compiler.</strong> <code>goose build</code> and the Godot adapter do. <code>goose toolchain</code> reports the compiler, CMake, and git that Goose finds.</li>
     <li><strong>An i32 versus i64 error.</strong> <code>count</code>, <code>entity_count</code>, <code>capacity</code>, and the bulk operations return <code>i64</code>. Keep counters as <code>i64</code> or convert with <code>as</code>, as in <code>expected a value of type i32, got i64 (narrowing and sign changes require an explicit `as`)</code>.</li>
     <li><strong>A loop that never ends.</strong> A query that you edit structurally returns <code>Invalidated</code> forever. Break on any status other than <code>Ok</code>.</li>
@@ -768,12 +827,12 @@ goose run examples/grid/cli.goose -- r strike</code></pre></div>
 <section id="api">
   <h2 id="api-reference">API reference</h2>
   <h3 id="api-overview">How to read it</h3>
-  <p>Every public type and function of the package, grouped by area. Signatures come from the source of <a href="https://github.com/nicodes/emden/tree/v0.1.0">Emden <code>v0.1.0</code></a> (<a href="https://github.com/nicodes/emden/releases/tag/v0.1.0">release notes</a>), and each entry links to its declaration. Import the package as <code>import emden from "nicodes/emden@v0.1.0";</code> and call everything as <code>emden::name</code>. Names that begin with <code>detail_</code> and the fields they prefix are private. Statuses are described in <a href="#status-codes">Status codes</a>.</p>
-  <dl class="api-map api-index"><div><dt><a href="#api-world-entities">World and entities</a></dt><dd><a href="#type-status">Status</a> <a href="#type-entity">Entity</a> <a href="#type-outcome">Outcome</a> <a href="#type-world">World&lt;&gt;</a> <a href="#fn-world">world</a> <a href="#fn-reset">reset</a> <a href="#fn-entity_count">entity_count</a> <a href="#fn-capacity-world">capacity</a> <a href="#fn-entity_status">entity_status</a> <a href="#fn-is_alive">is_alive</a> <a href="#fn-spawn">spawn</a> <a href="#fn-spawn-bundle">spawn</a> <a href="#fn-despawn">despawn</a></dd></div><div><dt><a href="#api-components-stores">Components and stores</a></dt><dd><a href="#type-store">Store&lt;&gt;</a> <a href="#fn-store">store</a> <a href="#fn-count-store">count</a> <a href="#fn-has">has</a> <a href="#fn-read">read</a> <a href="#fn-insert">insert</a> <a href="#fn-replace">replace</a> <a href="#fn-remove">remove</a></dd></div><div><dt><a href="#api-queries-selections">Queries and selections</a></dt><dd><a href="#type-query">Query</a> <a href="#fn-query">query</a> <a href="#fn-join">join</a> <a href="#fn-next-query">next</a> <a href="#fn-next-join">next</a> <a href="#type-presence">Presence</a> <a href="#type-nofilters">NoFilters</a> <a href="#type-selection">Selection&lt;&gt;</a> <a href="#fn-select">select</a> <a href="#fn-select-filtered">select</a> <a href="#fn-next-selection">next</a></dd></div><div><dt><a href="#api-change-tracking">Change tracking</a></dt><dd><a href="#type-changekind">ChangeKind</a> <a href="#type-change">Change</a> <a href="#type-changestart">ChangeStart</a> <a href="#type-changecursor">ChangeCursor</a> <a href="#type-changeoutcome">ChangeOutcome</a> <a href="#fn-changes">changes</a> <a href="#fn-next_change">next_change</a></dd></div><div><dt><a href="#api-commands">Command queues</a></dt><dd><a href="#type-queue">Queue&lt;&gt;</a> <a href="#type-dequeued">Dequeued&lt;&gt;</a> <a href="#fn-queue">queue</a> <a href="#fn-count-queue">count</a> <a href="#fn-capacity-queue">capacity</a> <a href="#fn-enqueue">enqueue</a> <a href="#fn-dequeue">dequeue</a> <a href="#fn-flush">flush</a></dd></div><div><dt><a href="#api-spatial-index">Spatial index</a></dt><dd><a href="#type-spatial">Spatial</a> <a href="#type-spatialcursor">SpatialCursor</a> <a href="#type-spatialhit">SpatialHit</a> <a href="#fn-spatial">spatial</a> <a href="#fn-spatial_count">spatial_count</a> <a href="#fn-spatial_capacity">spatial_capacity</a> <a href="#fn-spatial_clear">spatial_clear</a> <a href="#fn-spatial_insert">spatial_insert</a> <a href="#fn-spatial_area">spatial_area</a> <a href="#fn-spatial_near">spatial_near</a> <a href="#fn-spatial_next">spatial_next</a> <a href="#fn-spatial_at">spatial_at</a></dd></div><div><dt><a href="#api-bulk-operations">Bulk operations</a></dt><dd><a href="#fn-collect">collect</a> <a href="#fn-despawn_all">despawn_all</a> <a href="#fn-despawn_where">despawn_where</a> <a href="#fn-despawn_many">despawn_many</a></dd></div></dl>
+  <p>Every public type and function of the package, grouped by area. Signatures come from the source of <a href="https://github.com/nicodes/emden/tree/v0.2.0">Emden <code>v0.2.0</code></a> (<a href="https://github.com/nicodes/emden/releases/tag/v0.2.0">release notes</a>), and each entry links to its declaration. Import the package as <code>import emden from "nicodes/emden@v0.2.0";</code> and call everything as <code>emden::name</code>. Names that begin with <code>detail_</code> and the fields they prefix are private. Statuses are described in <a href="#status-codes">Status codes</a>.</p>
+  <dl class="api-map api-index"><div><dt><a href="#api-world-entities">World and entities</a></dt><dd><a href="#type-status">Status</a> <a href="#type-entity">Entity</a> <a href="#type-outcome">Outcome</a> <a href="#type-world">World&lt;&gt;</a> <a href="#fn-world">world</a> <a href="#fn-reset">reset</a> <a href="#fn-entity_count">entity_count</a> <a href="#fn-capacity-world">capacity</a> <a href="#fn-entity_status">entity_status</a> <a href="#fn-is_alive">is_alive</a> <a href="#fn-spawn">spawn</a> <a href="#fn-spawn-bundle">spawn</a> <a href="#fn-despawn">despawn</a></dd></div><div><dt><a href="#api-components-stores">Components and stores</a></dt><dd><a href="#type-store">Store&lt;&gt;</a> <a href="#fn-store">store</a> <a href="#fn-count-store">count</a> <a href="#fn-has">has</a> <a href="#fn-read">read</a> <a href="#fn-insert">insert</a> <a href="#fn-replace">replace</a> <a href="#fn-remove">remove</a></dd></div><div><dt><a href="#api-queries-selections">Queries and selections</a></dt><dd><a href="#type-query">Query</a> <a href="#fn-query">query</a> <a href="#fn-join">join</a> <a href="#fn-next-query">next</a> <a href="#fn-next-join">next</a> <a href="#type-presence">Presence</a> <a href="#type-nofilters">NoFilters</a> <a href="#type-selection">Selection&lt;&gt;</a> <a href="#fn-select">select</a> <a href="#fn-select-filtered">select</a> <a href="#fn-next-selection">next</a></dd></div><div><dt><a href="#api-change-tracking">Change tracking</a></dt><dd><a href="#type-changekind">ChangeKind</a> <a href="#type-change">Change</a> <a href="#type-changestart">ChangeStart</a> <a href="#type-changecursor">ChangeCursor</a> <a href="#type-changeoutcome">ChangeOutcome</a> <a href="#fn-changes">changes</a> <a href="#fn-next_change">next_change</a></dd></div><div><dt><a href="#api-commands">Command queues</a></dt><dd><a href="#type-queue">Queue&lt;&gt;</a> <a href="#type-dequeued">Dequeued&lt;&gt;</a> <a href="#fn-queue">queue</a> <a href="#fn-count-queue">count</a> <a href="#fn-capacity-queue">capacity</a> <a href="#fn-enqueue">enqueue</a> <a href="#fn-dequeue">dequeue</a> <a href="#fn-flush">flush</a></dd></div><div><dt><a href="#api-spatial-index">Spatial index</a></dt><dd><a href="#type-spatial">Spatial</a> <a href="#type-spatialcursor">SpatialCursor</a> <a href="#type-spatialhit">SpatialHit</a> <a href="#fn-spatial">spatial</a> <a href="#fn-spatial_count">spatial_count</a> <a href="#fn-spatial_capacity">spatial_capacity</a> <a href="#fn-spatial_clear">spatial_clear</a> <a href="#fn-spatial_insert">spatial_insert</a> <a href="#fn-spatial_area">spatial_area</a> <a href="#fn-spatial_near">spatial_near</a> <a href="#fn-spatial_next">spatial_next</a> <a href="#fn-spatial_at">spatial_at</a></dd></div><div><dt><a href="#api-bulk-operations">Bulk operations</a></dt><dd><a href="#fn-collect">collect</a> <a href="#fn-despawn_all">despawn_all</a> <a href="#fn-despawn_where">despawn_where</a> <a href="#fn-despawn_many">despawn_many</a></dd></div><div><dt><a href="#api-in-place-walks">In-place walks</a></dt><dd><a href="#fn-each-1">each</a> <a href="#fn-each-2">each</a> <a href="#fn-each-3">each</a></dd></div></dl>
 <h3 id="api-world-entities">World and entities</h3>
 <p>Create a world, spawn and despawn entities, and validate handles.</p>
 <div class="api-entry" id="type-status">
-<h4><code>Status</code><span>type</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/world.goose#L5">src/world.goose:5</a></h4>
+<h4><code>Status</code><span>type</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/world.goose#L5">src/world.goose:5</a></h4>
 <pre class="sig" tabindex="0"><code>enum Status {
     Ok,
     Capacity,
@@ -791,7 +850,7 @@ goose run examples/grid/cli.goose -- r strike</code></pre></div>
 <p>The result code every fallible operation returns. <code>Ok</code> is success. See the status table for what each code means in each operation.</p>
 </div>
 <div class="api-entry" id="type-entity">
-<h4><code>Entity</code><span>type</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/world.goose#L20">src/world.goose:20</a></h4>
+<h4><code>Entity</code><span>type</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/world.goose#L20">src/world.goose:20</a></h4>
 <pre class="sig" tabindex="0"><code>struct Entity {
     world:      u64 = 0,
     slot:       u32 = 0,
@@ -800,7 +859,7 @@ goose run examples/grid/cli.goose -- r strike</code></pre></div>
 <p>A handle to one entity: the owning world's ID, the slot, and the slot's generation. Handles are small values you can copy and compare with <code>==</code>. A handle stays valid until its entity is despawned or its world is reset.</p>
 </div>
 <div class="api-entry" id="type-outcome">
-<h4><code>Outcome</code><span>type</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/world.goose#L26">src/world.goose:26</a></h4>
+<h4><code>Outcome</code><span>type</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/world.goose#L26">src/world.goose:26</a></h4>
 <pre class="sig" tabindex="0"><code>struct Outcome {
     status: Status,
     entity: Entity = Entity { .. },
@@ -808,7 +867,7 @@ goose run examples/grid/cli.goose -- r strike</code></pre></div>
 <p>A status plus an entity. <code>spawn</code>, queries, <code>flush</code> and <code>spatial_at</code> use it. <code>entity</code> is meaningful only when <code>status</code> is <code>Ok</code>.</p>
 </div>
 <div class="api-entry" id="type-world">
-<h4><code>World</code><span>type</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/world.goose#L54">src/world.goose:54</a></h4>
+<h4><code>World</code><span>type</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/world.goose#L54">src/world.goose:54</a></h4>
 <pre class="sig" tabindex="0"><code>struct World&lt;S&gt; {
     stores:          S,
     // private fields omitted
@@ -816,55 +875,55 @@ goose run examples/grid/cli.goose -- r strike</code></pre></div>
 <p>The caller-owned container: the entity slot table plus the schema struct <code>S</code>, which holds one <code>Store&lt;T&gt;</code> per component column. Reach a store as <code>world.stores.&lt;column&gt;</code>. Keep a world in a variable you own; it embeds runtime-sized storage and cannot be indexed from an array.</p>
 </div>
 <div class="api-entry" id="fn-world">
-<h4><code>world</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/world.goose#L82">src/world.goose:82</a></h4>
+<h4><code>world</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/world.goose#L82">src/world.goose:82</a></h4>
 <pre class="sig" tabindex="0"><code>fn world&lt;S, Schema&gt;(owner: u64, capacity: i64) -&gt; World&lt;S&gt;</code></pre>
 <p>Construct a world. Call it as <code>world&lt;Schema&gt;(owner, capacity) { Schema { ... } }</code>; the trailing block builds the schema value, one <code>store&lt;T&gt;</code> per column. Every store must be built with the same entity capacity as the world, or construction asserts.</p>
 <dl class="api-facts"><dt>Parameters</dt><dd><div><code>owner</code> Nonzero world ID, stored in every handle the world issues. Unique among worlds whose handles can still be in use.</div><div><code>capacity</code> Maximum simultaneous entities (and slots). Fixed at construction; at most 4294967295.</div></dd><dt>Returns</dt><dd>The new world. All storage is allocated now.</dd><dt>Errors</dt><dd>Asserts on a zero owner, a negative or oversized capacity, or a store whose entity capacity differs from <code>capacity</code>.</dd></dl>
 </div>
 <div class="api-entry" id="fn-reset">
-<h4><code>reset</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/world.goose#L214">src/world.goose:214</a></h4>
+<h4><code>reset</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/world.goose#L214">src/world.goose:214</a></h4>
 <pre class="sig" tabindex="0"><code>fn reset&lt;S&gt;(world: World&lt;S&gt;&amp;, fresh_owner: u64) -&gt; Status</code></pre>
 <p>Empty the world and all of its stores and histories, and re-key it to a fresh owner. Handles, change cursors and queries from before the reset report <code>WrongWorld</code>. Storage is reused, not reallocated.</p>
 <dl class="api-facts"><dt>Parameters</dt><dd><div><code>fresh_owner</code> Nonzero and different from the current owner.</div></dd><dt>Returns</dt><dd><code>Status</code>.</dd><dt>Errors</dt><dd><code>WrongWorld</code> when <code>fresh_owner</code> is zero or equals the current owner (nothing changes).</dd></dl>
 </div>
 <div class="api-entry" id="fn-entity_count">
-<h4><code>entity_count</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/world.goose#L96">src/world.goose:96</a></h4>
+<h4><code>entity_count</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/world.goose#L96">src/world.goose:96</a></h4>
 <pre class="sig" tabindex="0"><code>fn entity_count&lt;S&gt;(world: const World&lt;S&gt;&amp;) -&gt; i64 { return world.detail_alive; }</code></pre>
 <p>The number of live entities.</p>
 <dl class="api-facts"><dt>Returns</dt><dd><code>i64</code>.</dd></dl>
 </div>
 <div class="api-entry" id="fn-capacity-world">
-<h4><code>capacity</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/world.goose#L97">src/world.goose:97</a></h4>
+<h4><code>capacity</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/world.goose#L97">src/world.goose:97</a></h4>
 <pre class="sig" tabindex="0"><code>fn capacity&lt;S&gt;(world: const World&lt;S&gt;&amp;) -&gt; i64 { return world.detail_slots.cap; }</code></pre>
 <p>The world's entity capacity.</p>
 <dl class="api-facts"><dt>Returns</dt><dd><code>i64</code>.</dd></dl>
 </div>
 <div class="api-entry" id="fn-entity_status">
-<h4><code>entity_status</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/world.goose#L100">src/world.goose:100</a></h4>
+<h4><code>entity_status</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/world.goose#L100">src/world.goose:100</a></h4>
 <pre class="sig" tabindex="0"><code>fn entity_status&lt;S&gt;(world: const World&lt;S&gt;&amp;, entity: Entity) -&gt; Status</code></pre>
 <p>Check a handle against the world without touching components.</p>
 <dl class="api-facts"><dt>Parameters</dt><dd><div><code>entity</code> The handle to check.</div></dd><dt>Returns</dt><dd><code>Ok</code> for a live entity.</dd><dt>Errors</dt><dd><code>WrongWorld</code> when the handle names another world (or one from before a reset). <code>StaleEntity</code> when the slot is out of range, dead, or has a newer generation.</dd></dl>
 </div>
 <div class="api-entry" id="fn-is_alive">
-<h4><code>is_alive</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/world.goose#L108">src/world.goose:108</a></h4>
+<h4><code>is_alive</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/world.goose#L108">src/world.goose:108</a></h4>
 <pre class="sig" tabindex="0"><code>fn is_alive&lt;S&gt;(world: const World&lt;S&gt;&amp;, entity: Entity) -&gt; bool</code></pre>
 <p>True when <code>entity_status</code> is <code>Ok</code>.</p>
 <dl class="api-facts"><dt>Returns</dt><dd><code>bool</code>.</dd></dl>
 </div>
 <div class="api-entry" id="fn-spawn">
-<h4><code>spawn</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/world.goose#L159">src/world.goose:159</a></h4>
+<h4><code>spawn</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/world.goose#L159">src/world.goose:159</a></h4>
 <pre class="sig" tabindex="0"><code>fn spawn&lt;S&gt;(world: World&lt;S&gt;&amp;) -&gt; Outcome</code></pre>
 <p>Create an empty entity. It takes a free slot if one exists, otherwise the next unused slot.</p>
 <dl class="api-facts"><dt>Returns</dt><dd><code>Outcome</code> with the new handle.</dd><dt>Errors</dt><dd><code>Capacity</code> when every slot is in use.</dd></dl>
 </div>
 <div class="api-entry" id="fn-spawn-bundle">
-<h4><code>spawn</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/world.goose#L176">src/world.goose:176</a></h4>
+<h4><code>spawn</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/world.goose#L176">src/world.goose:176</a></h4>
 <pre class="sig" tabindex="0"><code>fn spawn&lt;S, B&gt;(world: World&lt;S&gt;&amp;, bundle: B) -&gt; Outcome</code></pre>
 <p>Create an entity with several components at once. <code>B</code> is a struct whose field names match store columns and whose field types match those stores' component types. Everything is checked before anything is written.</p>
 <dl class="api-facts"><dt>Parameters</dt><dd><div><code>bundle</code> A struct value. Each field becomes that column's component.</div></dd><dt>Returns</dt><dd><code>Outcome</code> with the new handle.</dd><dt>Errors</dt><dd><code>InvalidBundle</code> when a field name matches no store. <code>Capacity</code> when the world or any named store is full. The world is unchanged on failure.</dd></dl>
 </div>
 <div class="api-entry" id="fn-despawn">
-<h4><code>despawn</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/world.goose#L198">src/world.goose:198</a></h4>
+<h4><code>despawn</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/world.goose#L198">src/world.goose:198</a></h4>
 <pre class="sig" tabindex="0"><code>fn despawn&lt;S&gt;(world: World&lt;S&gt;&amp;, entity: Entity) -&gt; Status</code></pre>
 <p>Remove every component of the entity and free its slot. The slot's generation increases, so every earlier handle to it goes stale. Open queries are invalidated. Each removed component is recorded in that store's history.</p>
 <dl class="api-facts"><dt>Returns</dt><dd><code>Status</code>.</dd><dt>Errors</dt><dd><code>WrongWorld</code>, <code>StaleEntity</code>.</dd><dt>Note</dt><dd>A slot whose generation reaches the 32-bit maximum is retired and never reused.</dd></dl>
@@ -872,50 +931,50 @@ goose run examples/grid/cli.goose -- r strike</code></pre></div>
 <h3 id="api-components-stores">Components and stores</h3>
 <p>Typed component columns and the operations on one entity's components.</p>
 <div class="api-entry" id="type-store">
-<h4><code>Store</code><span>type</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/world.goose#L44">src/world.goose:44</a></h4>
+<h4><code>Store</code><span>type</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/world.goose#L44">src/world.goose:44</a></h4>
 <pre class="sig" tabindex="0"><code>struct Store&lt;T&gt; {
     // private fields omitted
 }</code></pre>
 <p>A sparse set holding one component type: a sparse index from entity slot to row, plus packed arrays of slots and values, and an optional change ring. Use fixed-size component values. <code>bool</code> works as a tag component.</p>
 </div>
 <div class="api-entry" id="fn-store">
-<h4><code>store</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/world.goose#L69">src/world.goose:69</a></h4>
+<h4><code>store</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/world.goose#L69">src/world.goose:69</a></h4>
 <pre class="sig" tabindex="0"><code>fn store&lt;T&gt;(entity_capacity: i64, capacity: i64, change_capacity: i64 = 0) -&gt; Store&lt;T&gt;</code></pre>
 <p>Construct one component column. Call it inside the <code>world</code> schema block.</p>
 <dl class="api-facts"><dt>Parameters</dt><dd><div><code>entity_capacity</code> Must equal the world's capacity. The sparse index reserves four bytes per slot.</div><div><code>capacity</code> Maximum rows (entities with this component). At most <code>entity_capacity</code>; use less for rare components.</div><div><code>change_capacity</code> Length of the change history ring. 0, the default, disables tracking.</div></dd><dt>Returns</dt><dd>The <code>Store&lt;T&gt;</code>.</dd><dt>Errors</dt><dd>Asserts when <code>capacity</code> exceeds <code>entity_capacity</code> or any argument is negative.</dd></dl>
 </div>
 <div class="api-entry" id="fn-count-store">
-<h4><code>count</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/world.goose#L98">src/world.goose:98</a></h4>
+<h4><code>count</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/world.goose#L98">src/world.goose:98</a></h4>
 <pre class="sig" tabindex="0"><code>fn count&lt;T&gt;(store: const Store&lt;T&gt;&amp;) -&gt; i64 { return store.detail_slots.len; }</code></pre>
 <p>The number of rows: entities that currently have this component.</p>
 <dl class="api-facts"><dt>Returns</dt><dd><code>i64</code>.</dd></dl>
 </div>
 <div class="api-entry" id="fn-has">
-<h4><code>has</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/world.goose#L233">src/world.goose:233</a></h4>
+<h4><code>has</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/world.goose#L233">src/world.goose:233</a></h4>
 <pre class="sig" tabindex="0"><code>fn has&lt;S, T&gt;(world: const World&lt;S&gt;&amp;, store: const Store&lt;T&gt;&amp;, entity: Entity) -&gt; bool</code></pre>
 <p>True when the entity is live in this world and has the component. False for any invalid handle or store.</p>
 <dl class="api-facts"><dt>Returns</dt><dd><code>bool</code>.</dd></dl>
 </div>
 <div class="api-entry" id="fn-read">
-<h4><code>read</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/world.goose#L237">src/world.goose:237</a></h4>
+<h4><code>read</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/world.goose#L237">src/world.goose:237</a></h4>
 <pre class="sig" tabindex="0"><code>fn read&lt;S, T&gt;(world: const World&lt;S&gt;&amp;, store: const Store&lt;T&gt;&amp;, entity: Entity, out: T&amp;) -&gt; Status</code></pre>
 <p>Copy the entity's component into a variable you own. <code>out</code> is untouched on failure.</p>
 <dl class="api-facts"><dt>Parameters</dt><dd><div><code>out</code> Destination variable.</div></dd><dt>Returns</dt><dd><code>Status</code>.</dd><dt>Errors</dt><dd><code>WrongWorld</code>, <code>StaleEntity</code>, <code>Missing</code> when the entity lacks the component.</dd></dl>
 </div>
 <div class="api-entry" id="fn-insert">
-<h4><code>insert</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/world.goose#L246">src/world.goose:246</a></h4>
+<h4><code>insert</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/world.goose#L246">src/world.goose:246</a></h4>
 <pre class="sig" tabindex="0"><code>fn insert&lt;S, T&gt;(world: World&lt;S&gt;&amp;, store: Store&lt;T&gt;&amp;, entity: Entity, value: T) -&gt; Status</code></pre>
 <p>Add a component the entity does not have yet. Invalidates open queries and records <code>Added</code>.</p>
 <dl class="api-facts"><dt>Returns</dt><dd><code>Status</code>.</dd><dt>Errors</dt><dd><code>WrongWorld</code>, <code>StaleEntity</code>, <code>AlreadyPresent</code>, <code>Capacity</code> when the store is full.</dd></dl>
 </div>
 <div class="api-entry" id="fn-replace">
-<h4><code>replace</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/world.goose#L256">src/world.goose:256</a></h4>
+<h4><code>replace</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/world.goose#L256">src/world.goose:256</a></h4>
 <pre class="sig" tabindex="0"><code>fn replace&lt;S, T&gt;(world: const World&lt;S&gt;&amp;, store: Store&lt;T&gt;&amp;, entity: Entity, value: T) -&gt; Status</code></pre>
 <p>Overwrite an existing component. It takes a <code>const</code> world: it is not a structural change, so open queries stay valid. Records <code>Updated</code>.</p>
 <dl class="api-facts"><dt>Returns</dt><dd><code>Status</code>.</dd><dt>Errors</dt><dd><code>WrongWorld</code>, <code>StaleEntity</code>, <code>Missing</code>.</dd></dl>
 </div>
 <div class="api-entry" id="fn-remove">
-<h4><code>remove</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/world.goose#L266">src/world.goose:266</a></h4>
+<h4><code>remove</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/world.goose#L266">src/world.goose:266</a></h4>
 <pre class="sig" tabindex="0"><code>fn remove&lt;S, T&gt;(world: World&lt;S&gt;&amp;, store: Store&lt;T&gt;&amp;, entity: Entity) -&gt; Status</code></pre>
 <p>Delete one component, keeping the entity alive. Moves the store's last row into the gap. Invalidates open queries and records <code>Removed</code>.</p>
 <dl class="api-facts"><dt>Returns</dt><dd><code>Status</code>.</dd><dt>Errors</dt><dd><code>WrongWorld</code>, <code>StaleEntity</code>, <code>Missing</code>.</dd></dl>
@@ -923,80 +982,80 @@ goose run examples/grid/cli.goose -- r strike</code></pre></div>
 <h3 id="api-queries-selections">Queries and selections</h3>
 <p>Walk one store, join two, or select typed projections with presence filters.</p>
 <div class="api-entry" id="type-query">
-<h4><code>Query</code><span>type</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/query.goose#L5">src/query.goose:5</a></h4>
+<h4><code>Query</code><span>type</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/query.goose#L9">src/query.goose:9</a></h4>
 <pre class="sig" tabindex="0"><code>struct Query {
     // private fields omitted
 }</code></pre>
 <p>A cursor over one store (<code>query</code>) or two (<code>join</code>). Pass the same stores to every <code>next</code>. Structural changes to the world invalidate it.</p>
 </div>
 <div class="api-entry" id="fn-query">
-<h4><code>query</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/query.goose#L14">src/query.goose:14</a></h4>
+<h4><code>query</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/query.goose#L18">src/query.goose:18</a></h4>
 <pre class="sig" tabindex="0"><code>fn query&lt;S, T&gt;(world: const World&lt;S&gt;&amp;, store: const Store&lt;T&gt;&amp;) -&gt; Query</code></pre>
 <p>Start a walk over every entity that has the component, in the store's row order.</p>
 <dl class="api-facts"><dt>Returns</dt><dd>A <code>Query</code> cursor.</dd><dt>Errors</dt><dd>A cursor built from a store of another world reports <code>WrongWorld</code> on <code>next</code>.</dd></dl>
 </div>
 <div class="api-entry" id="fn-join">
-<h4><code>join</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/query.goose#L19">src/query.goose:19</a></h4>
+<h4><code>join</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/query.goose#L23">src/query.goose:23</a></h4>
 <pre class="sig" tabindex="0"><code>fn join&lt;S, A, B&gt;(world: const World&lt;S&gt;&amp;, first: const Store&lt;A&gt;&amp;, second: const Store&lt;B&gt;&amp;) -&gt; Query</code></pre>
 <p>Start a walk over entities that have both components. It drives from whichever store has fewer rows and checks the other's sparse index.</p>
 <dl class="api-facts"><dt>Returns</dt><dd>A <code>Query</code> cursor.</dd></dl>
 </div>
 <div class="api-entry" id="fn-next-query">
-<h4><code>next</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/query.goose#L38">src/query.goose:38</a></h4>
-<pre class="sig" tabindex="0"><code>fn next&lt;S, T&gt;(world: const World&lt;S&gt;&amp;, cursor: Query&amp;, store: const Store&lt;T&gt;&amp;) -&gt; Outcome</code></pre>
+<h4><code>next</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/query.goose#L42">src/query.goose:42</a></h4>
+<pre class="sig" tabindex="0"><code>inline fn next&lt;S, T&gt;(world: const World&lt;S&gt;&amp;, cursor: Query&amp;, store: const Store&lt;T&gt;&amp;) -&gt; Outcome</code></pre>
 <p>Advance a single-store query.</p>
 <dl class="api-facts"><dt>Returns</dt><dd><code>Outcome</code>: <code>Ok</code> with the entity, or <code>Done</code> at the end.</dd><dt>Errors</dt><dd><code>WrongWorld</code>, <code>Invalidated</code> (the world changed structurally since the cursor began), <code>WrongQuery</code> (wrong store, or the cursor is a join).</dd></dl>
 </div>
 <div class="api-entry" id="fn-next-join">
-<h4><code>next</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/query.goose#L48">src/query.goose:48</a></h4>
-<pre class="sig" tabindex="0"><code>fn next&lt;S, A, B&gt;(world: const World&lt;S&gt;&amp;, cursor: Query&amp;, first: const Store&lt;A&gt;&amp;, second: const Store&lt;B&gt;&amp;) -&gt; Outcome</code></pre>
+<h4><code>next</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/query.goose#L52">src/query.goose:52</a></h4>
+<pre class="sig" tabindex="0"><code>inline fn next&lt;S, A, B&gt;(world: const World&lt;S&gt;&amp;, cursor: Query&amp;, first: const Store&lt;A&gt;&amp;, second: const Store&lt;B&gt;&amp;) -&gt; Outcome</code></pre>
 <p>Advance a join. Pass the same two stores, in the same order, as <code>join</code>.</p>
 <dl class="api-facts"><dt>Returns</dt><dd><code>Outcome</code>: <code>Ok</code> with the entity, or <code>Done</code>.</dd><dt>Errors</dt><dd><code>WrongWorld</code>, <code>Invalidated</code>, <code>WrongQuery</code>.</dd></dl>
 </div>
 <div class="api-entry" id="type-presence">
-<h4><code>Presence</code><span>type</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/query.goose#L63">src/query.goose:63</a></h4>
+<h4><code>Presence</code><span>type</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/query.goose#L67">src/query.goose:67</a></h4>
 <pre class="sig" tabindex="0"><code>enum Presence { With, Without }</code></pre>
 <p>A filter value for a selection: <code>With</code> requires the store's component, <code>Without</code> requires its absence.</p>
 </div>
 <div class="api-entry" id="type-nofilters">
-<h4><code>NoFilters</code><span>type</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/query.goose#L64">src/query.goose:64</a></h4>
+<h4><code>NoFilters</code><span>type</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/query.goose#L68">src/query.goose:68</a></h4>
 <pre class="sig" tabindex="0"><code>struct NoFilters {}</code></pre>
 <p>An empty filter struct. <code>select&lt;R&gt;(world)</code> uses it.</p>
 </div>
 <div class="api-entry" id="type-selection">
-<h4><code>Selection</code><span>type</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/query.goose#L67">src/query.goose:67</a></h4>
+<h4><code>Selection</code><span>type</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/query.goose#L71">src/query.goose:71</a></h4>
 <pre class="sig" tabindex="0"><code>struct Selection&lt;R, F&gt; {
     // private fields omitted
 }</code></pre>
 <p>A cursor produced by <code>select</code>. <code>R</code> is the projection struct and <code>F</code> the filter struct; both name stores by field name.</p>
 </div>
 <div class="api-entry" id="fn-select">
-<h4><code>select</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/query.goose#L76">src/query.goose:76</a></h4>
+<h4><code>select</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/query.goose#L80">src/query.goose:80</a></h4>
 <pre class="sig" tabindex="0"><code>fn select&lt;R, S&gt;(world: const World&lt;S&gt;&amp;) -&gt; Selection&lt;R, NoFilters&gt;</code></pre>
 <p>Select every entity that has all of the projection's components. <code>R</code> is a struct whose field names and types match stores in the world.</p>
 <dl class="api-facts"><dt>Returns</dt><dd>A <code>Selection&lt;R, NoFilters&gt;</code>.</dd><dt>Errors</dt><dd>A field that matches no store makes every <code>next</code> report <code>WrongQuery</code>.</dd></dl>
 </div>
 <div class="api-entry" id="fn-select-filtered">
-<h4><code>select</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/query.goose#L80">src/query.goose:80</a></h4>
+<h4><code>select</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/query.goose#L84">src/query.goose:84</a></h4>
 <pre class="sig" tabindex="0"><code>fn select&lt;R, S, F&gt;(world: const World&lt;S&gt;&amp;, filters: F) -&gt; Selection&lt;R, F&gt;</code></pre>
 <p>Select with filters. <code>F</code> is a struct whose field names match stores and whose values are <code>Presence.With</code> or <code>Presence.Without</code>. Driven from the smallest required store.</p>
 <dl class="api-facts"><dt>Parameters</dt><dd><div><code>filters</code> A filter struct value.</div></dd><dt>Returns</dt><dd>A <code>Selection&lt;R, F&gt;</code>.</dd><dt>Errors</dt><dd>A filter field that matches no store makes every <code>next</code> report <code>WrongQuery</code>.</dd></dl>
 </div>
 <div class="api-entry" id="fn-next-selection">
-<h4><code>next</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/query.goose#L125">src/query.goose:125</a></h4>
-<pre class="sig" tabindex="0"><code>fn next&lt;S, R, F&gt;(world: const World&lt;S&gt;&amp;, cursor: Selection&lt;R, F&gt;&amp;, values: R&amp;) -&gt; Outcome</code></pre>
+<h4><code>next</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/query.goose#L129">src/query.goose:129</a></h4>
+<pre class="sig" tabindex="0"><code>inline fn next&lt;S, R, F&gt;(world: const World&lt;S&gt;&amp;, cursor: Selection&lt;R, F&gt;&amp;, values: R&amp;) -&gt; Outcome</code></pre>
 <p>Advance a selection: copy the matching entity's projection fields into <code>values</code> and return the entity.</p>
 <dl class="api-facts"><dt>Parameters</dt><dd><div><code>values</code> Projection variable to fill. Untouched unless the result is <code>Ok</code>.</div></dd><dt>Returns</dt><dd><code>Outcome</code>: <code>Ok</code> with the entity, or <code>Done</code>.</dd><dt>Errors</dt><dd><code>WrongWorld</code> (also after <code>reset</code>), <code>Invalidated</code>, <code>WrongQuery</code>.</dd></dl>
 </div>
 <h3 id="api-change-tracking">Change tracking</h3>
 <p>Bounded per-store histories read by independent cursors.</p>
 <div class="api-entry" id="type-changekind">
-<h4><code>ChangeKind</code><span>type</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/world.goose#L31">src/world.goose:31</a></h4>
+<h4><code>ChangeKind</code><span>type</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/world.goose#L31">src/world.goose:31</a></h4>
 <pre class="sig" tabindex="0"><code>enum ChangeKind { Added, Updated, Removed }</code></pre>
 <p>What happened to a component: <code>Added</code> (insert or bundle spawn), <code>Updated</code> (replace), <code>Removed</code> (remove or despawn).</p>
 </div>
 <div class="api-entry" id="type-change">
-<h4><code>Change</code><span>type</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/world.goose#L33">src/world.goose:33</a></h4>
+<h4><code>Change</code><span>type</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/world.goose#L33">src/world.goose:33</a></h4>
 <pre class="sig" tabindex="0"><code>struct Change {
     kind:   ChangeKind = ChangeKind.Added,
     entity: Entity     = Entity { .. },
@@ -1004,19 +1063,19 @@ goose run examples/grid/cli.goose -- r strike</code></pre></div>
 <p>One history record: the kind and the entity handle (with the generation it had at the time). Read the current value from the store.</p>
 </div>
 <div class="api-entry" id="type-changestart">
-<h4><code>ChangeStart</code><span>type</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/changes.goose#L5">src/changes.goose:5</a></h4>
+<h4><code>ChangeStart</code><span>type</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/changes.goose#L5">src/changes.goose:5</a></h4>
 <pre class="sig" tabindex="0"><code>enum ChangeStart { Now, Oldest }</code></pre>
 <p>Where a new cursor begins: <code>Now</code> (the current end of history) or <code>Oldest</code> (the oldest retained change).</p>
 </div>
 <div class="api-entry" id="type-changecursor">
-<h4><code>ChangeCursor</code><span>type</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/changes.goose#L7">src/changes.goose:7</a></h4>
+<h4><code>ChangeCursor</code><span>type</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/changes.goose#L7">src/changes.goose:7</a></h4>
 <pre class="sig" tabindex="0"><code>struct ChangeCursor {
     // private fields omitted
 }</code></pre>
 <p>One reader's position in one store's history. Cursors are plain values; copy one to fork a reader. Each advances independently.</p>
 </div>
 <div class="api-entry" id="type-changeoutcome">
-<h4><code>ChangeOutcome</code><span>type</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/changes.goose#L13">src/changes.goose:13</a></h4>
+<h4><code>ChangeOutcome</code><span>type</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/changes.goose#L13">src/changes.goose:13</a></h4>
 <pre class="sig" tabindex="0"><code>struct ChangeOutcome {
     status: Status,
     change: Change = Change { .. },
@@ -1024,13 +1083,13 @@ goose run examples/grid/cli.goose -- r strike</code></pre></div>
 <p>A status plus the next <code>Change</code>.</p>
 </div>
 <div class="api-entry" id="fn-changes">
-<h4><code>changes</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/changes.goose#L20">src/changes.goose:20</a></h4>
+<h4><code>changes</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/changes.goose#L20">src/changes.goose:20</a></h4>
 <pre class="sig" tabindex="0"><code>fn changes&lt;T&gt;(store: const Store&lt;T&gt;&amp;, start: ChangeStart = ChangeStart.Now) -&gt; ChangeCursor</code></pre>
 <p>Create a cursor for a store.</p>
 <dl class="api-facts"><dt>Parameters</dt><dd><div><code>start</code> <code>ChangeStart.Now</code> by default.</div></dd><dt>Returns</dt><dd>A <code>ChangeCursor</code>.</dd></dl>
 </div>
 <div class="api-entry" id="fn-next_change">
-<h4><code>next_change</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/changes.goose#L26">src/changes.goose:26</a></h4>
+<h4><code>next_change</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/changes.goose#L26">src/changes.goose:26</a></h4>
 <pre class="sig" tabindex="0"><code>fn next_change&lt;T&gt;(store: const Store&lt;T&gt;&amp;, cursor: ChangeCursor&amp;) -&gt; ChangeOutcome</code></pre>
 <p>Read the next change.</p>
 <dl class="api-facts"><dt>Returns</dt><dd><code>ChangeOutcome</code>: <code>Ok</code> with a change, or <code>Done</code> when caught up.</dd><dt>Errors</dt><dd><code>ChangesLost</code> (the ring overwrote changes the cursor had not read), <code>ChangeTrackingDisabled</code> (store built with <code>change_capacity</code> 0), <code>WrongWorld</code> (after <code>reset</code>), <code>WrongQuery</code> (cursor belongs to another store).</dd></dl>
@@ -1038,49 +1097,49 @@ goose run examples/grid/cli.goose -- r strike</code></pre></div>
 <h3 id="api-commands">Command queues</h3>
 <p>A bounded FIFO queue of caller-defined commands and a flush that applies them.</p>
 <div class="api-entry" id="type-queue">
-<h4><code>Queue</code><span>type</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/commands.goose#L5">src/commands.goose:5</a></h4>
+<h4><code>Queue</code><span>type</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/commands.goose#L5">src/commands.goose:5</a></h4>
 <pre class="sig" tabindex="0"><code>struct Queue&lt;T&gt; {
     // private fields omitted
 }</code></pre>
 <p>A bounded ring buffer of commands of any type <code>T</code>. Allocated at construction.</p>
 </div>
 <div class="api-entry" id="type-dequeued">
-<h4><code>Dequeued</code><span>type</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/commands.goose#L32">src/commands.goose:32</a></h4>
+<h4><code>Dequeued</code><span>type</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/commands.goose#L32">src/commands.goose:32</a></h4>
 <pre class="sig" tabindex="0"><code>enum Dequeued&lt;T&gt; { Item { value: T }, Empty }</code></pre>
 <p>The result of <code>dequeue</code>: <code>Item { value }</code> or <code>Empty</code>.</p>
 </div>
 <div class="api-entry" id="fn-queue">
-<h4><code>queue</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/commands.goose#L11">src/commands.goose:11</a></h4>
+<h4><code>queue</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/commands.goose#L11">src/commands.goose:11</a></h4>
 <pre class="sig" tabindex="0"><code>fn queue&lt;T&gt;(capacity: i64) -&gt; Queue&lt;T&gt;</code></pre>
 <p>Construct a queue.</p>
 <dl class="api-facts"><dt>Parameters</dt><dd><div><code>capacity</code> Maximum pending commands.</div></dd><dt>Returns</dt><dd>The <code>Queue&lt;T&gt;</code>.</dd><dt>Errors</dt><dd>Asserts on a negative capacity.</dd></dl>
 </div>
 <div class="api-entry" id="fn-count-queue">
-<h4><code>count</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/commands.goose#L16">src/commands.goose:16</a></h4>
+<h4><code>count</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/commands.goose#L16">src/commands.goose:16</a></h4>
 <pre class="sig" tabindex="0"><code>fn count&lt;T&gt;(queue: const Queue&lt;T&gt;&amp;) -&gt; i64 { return queue.detail_count; }</code></pre>
 <p>The number of pending commands.</p>
 <dl class="api-facts"><dt>Returns</dt><dd><code>i64</code>.</dd></dl>
 </div>
 <div class="api-entry" id="fn-capacity-queue">
-<h4><code>capacity</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/commands.goose#L17">src/commands.goose:17</a></h4>
+<h4><code>capacity</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/commands.goose#L17">src/commands.goose:17</a></h4>
 <pre class="sig" tabindex="0"><code>fn capacity&lt;T&gt;(queue: const Queue&lt;T&gt;&amp;) -&gt; i64 { return queue.detail_entries.cap; }</code></pre>
 <p>The queue's capacity.</p>
 <dl class="api-facts"><dt>Returns</dt><dd><code>i64</code>.</dd></dl>
 </div>
 <div class="api-entry" id="fn-enqueue">
-<h4><code>enqueue</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/commands.goose#L19">src/commands.goose:19</a></h4>
+<h4><code>enqueue</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/commands.goose#L19">src/commands.goose:19</a></h4>
 <pre class="sig" tabindex="0"><code>fn enqueue&lt;T&gt;(queue: Queue&lt;T&gt;&amp;, command: T) -&gt; Status</code></pre>
 <p>Append a command.</p>
 <dl class="api-facts"><dt>Returns</dt><dd><code>Status</code>.</dd><dt>Errors</dt><dd><code>Capacity</code> when the queue is full.</dd></dl>
 </div>
 <div class="api-entry" id="fn-dequeue">
-<h4><code>dequeue</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/commands.goose#L34">src/commands.goose:34</a></h4>
+<h4><code>dequeue</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/commands.goose#L34">src/commands.goose:34</a></h4>
 <pre class="sig" tabindex="0"><code>fn dequeue&lt;T&gt;(queue: Queue&lt;T&gt;&amp;) -&gt; Dequeued&lt;T&gt;</code></pre>
 <p>Remove and return the oldest command. Match on the result.</p>
 <dl class="api-facts"><dt>Returns</dt><dd><code>Dequeued&lt;T&gt;</code>.</dd></dl>
 </div>
 <div class="api-entry" id="fn-flush">
-<h4><code>flush</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/commands.goose#L42">src/commands.goose:42</a></h4>
+<h4><code>flush</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/commands.goose#L42">src/commands.goose:42</a></h4>
 <pre class="sig" tabindex="0"><code>fn flush&lt;W, T, Apply&gt;(state: W&amp;, queue: Queue&lt;T&gt;&amp;) -&gt; Outcome[..]</code></pre>
 <p>Apply the commands that are pending at entry, oldest first. <code>Apply</code> is a function named at the call site: <code>flush(state, queue, apply)</code>. It receives the state and one command and returns an <code>Outcome</code>. A failed command does not stop the flush. Commands enqueued while it runs stay queued for the next flush.</p>
 <dl class="api-facts"><dt>Parameters</dt><dd><div><code>state</code> Passed to <code>Apply</code>; usually the world.</div><div><code>Apply</code> <code>fn(state: W&amp;, command: T) -&gt; Outcome</code>, passed by name.</div></dd><dt>Returns</dt><dd>An <code>Outcome</code> list, one per applied command, in order.</dd></dl>
@@ -1088,21 +1147,21 @@ goose run examples/grid/cli.goose -- r strike</code></pre></div>
 <h3 id="api-spatial-index">Spatial index</h3>
 <p>A uniform grid over integer positions with rectangle, radius and point walks.</p>
 <div class="api-entry" id="type-spatial">
-<h4><code>Spatial</code><span>type</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/spatial.goose#L13">src/spatial.goose:13</a></h4>
+<h4><code>Spatial</code><span>type</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/spatial.goose#L13">src/spatial.goose:13</a></h4>
 <pre class="sig" tabindex="0"><code>struct Spatial {
     // private fields omitted
 }</code></pre>
 <p>A uniform grid over integer coordinates. It stores entity handles with the position they were inserted at and never reads component storage. Rebuild by clearing and inserting.</p>
 </div>
 <div class="api-entry" id="type-spatialcursor">
-<h4><code>SpatialCursor</code><span>type</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/spatial.goose#L26">src/spatial.goose:26</a></h4>
+<h4><code>SpatialCursor</code><span>type</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/spatial.goose#L26">src/spatial.goose:26</a></h4>
 <pre class="sig" tabindex="0"><code>struct SpatialCursor {
     // private fields omitted
 }</code></pre>
 <p>A walk over a rectangle or a radius. Invalidated when the index is cleared or inserted into.</p>
 </div>
 <div class="api-entry" id="type-spatialhit">
-<h4><code>SpatialHit</code><span>type</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/spatial.goose#L42">src/spatial.goose:42</a></h4>
+<h4><code>SpatialHit</code><span>type</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/spatial.goose#L42">src/spatial.goose:42</a></h4>
 <pre class="sig" tabindex="0"><code>struct SpatialHit {
     status: Status,
     entity: Entity = Entity { .. },
@@ -1112,54 +1171,54 @@ goose run examples/grid/cli.goose -- r strike</code></pre></div>
 <p>A status with the entity and the position it was indexed at.</p>
 </div>
 <div class="api-entry" id="fn-spatial">
-<h4><code>spatial</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/spatial.goose#L52">src/spatial.goose:52</a></h4>
+<h4><code>spatial</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/spatial.goose#L52">src/spatial.goose:52</a></h4>
 <pre class="sig" tabindex="0"><code>fn spatial(width: i32, height: i32, cell: i32, capacity: i64) -&gt; Spatial</code></pre>
 <p>Construct an index over <code>0..width</code> by <code>0..height</code> in square cells of side <code>cell</code>. Positions outside the area clamp to the nearest edge cell for lookup but keep their real coordinates for the exact tests.</p>
 <dl class="api-facts"><dt>Parameters</dt><dd><div><code>width, height</code> Area size in position units.</div><div><code>cell</code> Cell side. Larger cells mean fewer cells and more per-cell checks.</div><div><code>capacity</code> Maximum entries.</div></dd><dt>Returns</dt><dd>The <code>Spatial</code>.</dd><dt>Errors</dt><dd>Asserts unless width, height and cell are positive and capacity is not negative.</dd></dl>
 </div>
 <div class="api-entry" id="fn-spatial_count">
-<h4><code>spatial_count</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/spatial.goose#L62">src/spatial.goose:62</a></h4>
+<h4><code>spatial_count</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/spatial.goose#L62">src/spatial.goose:62</a></h4>
 <pre class="sig" tabindex="0"><code>fn spatial_count(grid: const Spatial&amp;) -&gt; i64 { return grid.detail_items.len; }</code></pre>
 <p>The number of entries.</p>
 <dl class="api-facts"><dt>Returns</dt><dd><code>i64</code>.</dd></dl>
 </div>
 <div class="api-entry" id="fn-spatial_capacity">
-<h4><code>spatial_capacity</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/spatial.goose#L63">src/spatial.goose:63</a></h4>
+<h4><code>spatial_capacity</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/spatial.goose#L63">src/spatial.goose:63</a></h4>
 <pre class="sig" tabindex="0"><code>fn spatial_capacity(grid: const Spatial&amp;) -&gt; i64 { return grid.detail_items.cap; }</code></pre>
 <p>The entry capacity.</p>
 <dl class="api-facts"><dt>Returns</dt><dd><code>i64</code>.</dd></dl>
 </div>
 <div class="api-entry" id="fn-spatial_clear">
-<h4><code>spatial_clear</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/spatial.goose#L66">src/spatial.goose:66</a></h4>
+<h4><code>spatial_clear</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/spatial.goose#L66">src/spatial.goose:66</a></h4>
 <pre class="sig" tabindex="0"><code>fn spatial_clear(grid: Spatial&amp;)</code></pre>
 <p>Forget every entry, keeping the storage. Invalidates walks in progress.</p>
 </div>
 <div class="api-entry" id="fn-spatial_insert">
-<h4><code>spatial_insert</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/spatial.goose#L86">src/spatial.goose:86</a></h4>
+<h4><code>spatial_insert</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/spatial.goose#L86">src/spatial.goose:86</a></h4>
 <pre class="sig" tabindex="0"><code>fn spatial_insert(grid: Spatial&amp;, entity: Entity, x: i32, y: i32) -&gt; Status</code></pre>
 <p>Index an entity at (x, y). The same entity may be inserted more than once. Invalidates walks in progress.</p>
 <dl class="api-facts"><dt>Returns</dt><dd><code>Status</code>.</dd><dt>Errors</dt><dd><code>Capacity</code> when the index is full.</dd></dl>
 </div>
 <div class="api-entry" id="fn-spatial_area">
-<h4><code>spatial_area</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/spatial.goose#L100">src/spatial.goose:100</a></h4>
+<h4><code>spatial_area</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/spatial.goose#L100">src/spatial.goose:100</a></h4>
 <pre class="sig" tabindex="0"><code>fn spatial_area(grid: const Spatial&amp;, x0: i32, y0: i32, x1: i32, y1: i32) -&gt; SpatialCursor</code></pre>
 <p>Start a walk over the inclusive rectangle <code>x0..=x1</code> by <code>y0..=y1</code>. An empty rectangle yields <code>Done</code> at once.</p>
 <dl class="api-facts"><dt>Returns</dt><dd>A <code>SpatialCursor</code>.</dd></dl>
 </div>
 <div class="api-entry" id="fn-spatial_near">
-<h4><code>spatial_near</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/spatial.goose#L109">src/spatial.goose:109</a></h4>
+<h4><code>spatial_near</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/spatial.goose#L109">src/spatial.goose:109</a></h4>
 <pre class="sig" tabindex="0"><code>fn spatial_near(grid: const Spatial&amp;, x: i32, y: i32, radius: i32) -&gt; SpatialCursor</code></pre>
 <p>Start a walk over entries within <code>radius</code> of (x, y), inclusive, by exact squared distance.</p>
 <dl class="api-facts"><dt>Returns</dt><dd>A <code>SpatialCursor</code>.</dd></dl>
 </div>
 <div class="api-entry" id="fn-spatial_next">
-<h4><code>spatial_next</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/spatial.goose#L120">src/spatial.goose:120</a></h4>
+<h4><code>spatial_next</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/spatial.goose#L120">src/spatial.goose:120</a></h4>
 <pre class="sig" tabindex="0"><code>fn spatial_next&lt;S&gt;(world: const World&lt;S&gt;&amp;, grid: const Spatial&amp;, cursor: SpatialCursor&amp;) -&gt; SpatialHit</code></pre>
 <p>The next live entity of the walk. Entries whose entity was despawned are skipped. The order is unspecified.</p>
 <dl class="api-facts"><dt>Returns</dt><dd><code>SpatialHit</code>: <code>Ok</code> with entity and position, or <code>Done</code>.</dd><dt>Errors</dt><dd><code>Invalidated</code> (index rebuilt or inserted into since the walk began), <code>WrongWorld</code> (an entry belongs to another world).</dd></dl>
 </div>
 <div class="api-entry" id="fn-spatial_at">
-<h4><code>spatial_at</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/spatial.goose#L152">src/spatial.goose:152</a></h4>
+<h4><code>spatial_at</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/spatial.goose#L152">src/spatial.goose:152</a></h4>
 <pre class="sig" tabindex="0"><code>fn spatial_at&lt;S&gt;(world: const World&lt;S&gt;&amp;, grid: const Spatial&amp;, x: i32, y: i32) -&gt; Outcome</code></pre>
 <p>The first live entity indexed exactly at (x, y).</p>
 <dl class="api-facts"><dt>Returns</dt><dd><code>Outcome</code>: <code>Ok</code>, or <code>Missing</code> when nothing is there.</dd><dt>Errors</dt><dd><code>Invalidated</code> and <code>WrongWorld</code> as <code>spatial_next</code>.</dd></dl>
@@ -1167,28 +1226,48 @@ goose run examples/grid/cli.goose -- r strike</code></pre></div>
 <h3 id="api-bulk-operations">Bulk operations</h3>
 <p>Snapshot and remove entities in one call.</p>
 <div class="api-entry" id="fn-collect">
-<h4><code>collect</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/bulk.goose#L11">src/bulk.goose:11</a></h4>
+<h4><code>collect</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/bulk.goose#L11">src/bulk.goose:11</a></h4>
 <pre class="sig" tabindex="0"><code>fn collect&lt;S, T&gt;(world: const World&lt;S&gt;&amp;, store: const Store&lt;T&gt;&amp;, out: Entity[..]&amp;) -&gt; Status</code></pre>
 <p>Append the entities that have a component to a list you own, in storage order. The list is a snapshot, so you can spawn and despawn while walking it; check <code>is_alive</code> for entries an earlier step removed.</p>
 <dl class="api-facts"><dt>Parameters</dt><dd><div><code>out</code> An <code>Entity[..]</code> with the capacity you want; entries are appended.</div></dd><dt>Returns</dt><dd><code>Status</code>.</dd><dt>Errors</dt><dd><code>Capacity</code> when <code>out</code> filled before every entity fit (what fit is kept). <code>WrongWorld</code>.</dd></dl>
 </div>
 <div class="api-entry" id="fn-despawn_all">
-<h4><code>despawn_all</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/bulk.goose#L21">src/bulk.goose:21</a></h4>
+<h4><code>despawn_all</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/bulk.goose#L21">src/bulk.goose:21</a></h4>
 <pre class="sig" tabindex="0"><code>fn despawn_all&lt;S, T&gt;(world: World&lt;S&gt;&amp;, store: Store&lt;T&gt;&amp;) -&gt; i64</code></pre>
 <p>Despawn every entity that has a component in the store.</p>
 <dl class="api-facts"><dt>Returns</dt><dd>How many were despawned (<code>i64</code>); 0 for a store of another world.</dd></dl>
 </div>
 <div class="api-entry" id="fn-despawn_where">
-<h4><code>despawn_where</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/bulk.goose#L32">src/bulk.goose:32</a></h4>
+<h4><code>despawn_where</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/bulk.goose#L32">src/bulk.goose:32</a></h4>
 <pre class="sig" tabindex="0"><code>fn despawn_where&lt;S, T, Predicate&gt;(world: World&lt;S&gt;&amp;, store: Store&lt;T&gt;&amp;) -&gt; i64</code></pre>
 <p>Despawn every entity whose component satisfies a predicate. <code>Predicate</code> is a function named at the call site: <code>despawn_where(world, store, predicate)</code>.</p>
 <dl class="api-facts"><dt>Parameters</dt><dd><div><code>Predicate</code> <code>fn(value: T) -&gt; bool</code>, passed by name.</div></dd><dt>Returns</dt><dd>How many were despawned (<code>i64</code>).</dd></dl>
 </div>
 <div class="api-entry" id="fn-despawn_many">
-<h4><code>despawn_many</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.1.0/src/bulk.goose#L48">src/bulk.goose:48</a></h4>
+<h4><code>despawn_many</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/bulk.goose#L48">src/bulk.goose:48</a></h4>
 <pre class="sig" tabindex="0"><code>fn despawn_many&lt;S&gt;(world: World&lt;S&gt;&amp;, entities: const Entity[:]) -&gt; i64</code></pre>
 <p>Despawn each live entity in a list. Stale handles are skipped.</p>
 <dl class="api-facts"><dt>Parameters</dt><dd><div><code>entities</code> A slice of handles, e.g. <code>list[..]</code>.</div></dd><dt>Returns</dt><dd>How many were despawned (<code>i64</code>).</dd></dl>
+</div>
+<h3 id="api-in-place-walks">In-place walks</h3>
+<p>Visit components of one, two or three stores through writable references.</p>
+<div class="api-entry" id="fn-each-1">
+<h4><code>each</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/each.goose#L15">src/each.goose:15</a></h4>
+<pre class="sig" tabindex="0"><code>fn each&lt;S, A, F&gt;(world: const World&lt;S&gt;&amp;, first: Store&lt;A&gt;&amp;)</code></pre>
+<p>Visit every component in one store through a writable reference. The block cannot reach the world, so it cannot spawn, despawn or insert, and nothing can invalidate the walk. A store with change tracking records <code>Updated</code> for every visited entity, because the block may have written.</p>
+<dl class="api-facts"><dt>Parameters</dt><dd><div><code>block</code> Trailing block taking one <code>T&amp;</code>: <code>each(world, world.stores.position) { p =&gt; p.x += 1; }</code>.</div></dd><dt>Returns</dt><dd>Nothing. A store of another world is skipped.</dd></dl>
+</div>
+<div class="api-entry" id="fn-each-2">
+<h4><code>each</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/each.goose#L30">src/each.goose:30</a></h4>
+<pre class="sig" tabindex="0"><code>fn each&lt;S, A, B, F&gt;(world: const World&lt;S&gt;&amp;, first: Store&lt;A&gt;&amp;, second: Store&lt;B&gt;&amp;)</code></pre>
+<p>Visit the components of every entity that has both stores, through writable references, driving from the store with fewer rows. No handle, status or sparse lookup per component. Change tracking records <code>Updated</code> for both stores' visited entities. The two stores must be different.</p>
+<dl class="api-facts"><dt>Parameters</dt><dd><div><code>block</code> Trailing block taking <code>A&amp;, B&amp;</code> in argument order: <code>each(world, positions, velocities) { p, v =&gt; p.x += v.x; }</code>.</div></dd><dt>Returns</dt><dd>Nothing. A store of another world is skipped.</dd></dl>
+</div>
+<div class="api-entry" id="fn-each-3">
+<h4><code>each</code><span>function</span><a href="https://github.com/nicodes/emden/blob/v0.2.0/src/each.goose#L62">src/each.goose:62</a></h4>
+<pre class="sig" tabindex="0"><code>fn each&lt;S, A, B, C, F&gt;(world: const World&lt;S&gt;&amp;, first: Store&lt;A&gt;&amp;, second: Store&lt;B&gt;&amp;, third: Store&lt;C&gt;&amp;)</code></pre>
+<p>Visit the components of every entity that has all three stores, through writable references, driving from the store with the fewest rows. Change tracking records <code>Updated</code> for each tracked store's visited entities. The three stores must be different.</p>
+<dl class="api-facts"><dt>Parameters</dt><dd><div><code>block</code> Trailing block taking <code>A&amp;, B&amp;, C&amp;</code> in argument order.</div></dd><dt>Returns</dt><dd>Nothing. A store of another world is skipped.</dd></dl>
 </div>
 </section>
 
