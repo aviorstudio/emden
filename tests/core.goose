@@ -418,6 +418,62 @@ fn exercise_each() {
     assert(visited == 0);
 }
 
+// Aligned stores walk linearly; shuffled stores walk through lookups; `pack` aligns them again. All three visit the same
+// pairs, in the order of the first store's rows when aligned.
+fn exercise_pack() {
+    var world = emden::world<WalkSchema>(30, 64) {
+        WalkSchema { emden::store<Position>(64, 64), emden::store<Speed>(64, 64), emden::store<Label>(64, 64) }
+    };
+    var all: emden::Entity[..64] = [];
+    for i: i32 in 40 {
+        let entity = emden::spawn(world).entity;
+        all.push(entity);
+        assert(emden::insert(world, world.stores.position, entity, Position { i }) == emden::Status.Ok);
+        assert(emden::insert(world, world.stores.speed, entity, Speed { 1000 + i }) == emden::Status.Ok);
+    }
+    var pairs = 0;
+    var sum = 0;
+    var order = 0;
+    emden::each(world, world.stores.position, world.stores.speed) { position, speed => pairs++; sum += position.x + speed.x; order += position.x * pairs; };
+    let aligned_order = order;
+    assert(pairs == 40 && sum == 780 + 40000 + 780);
+    // removals from one store shuffle its rows against the other
+    for i in 0..40 {
+        if i % 3 == 0 { assert(emden::despawn(world, all[i]) == emden::Status.Ok); }
+    }
+    for i in 0..40 {
+        if i % 3 == 1 { assert(emden::remove(world, world.stores.speed, all[i]) == emden::Status.Ok); }
+    }
+    var expected = 0;
+    var expected_pairs = 0;
+    for i: i32 in 40 {
+        if i % 3 == 2 { expected += i + 1000 + i; expected_pairs++; }
+    }
+    pairs = 0;
+    sum = 0;
+    emden::each(world, world.stores.position, world.stores.speed) { position, speed => pairs++; sum += position.x + speed.x; };
+    assert(pairs == expected_pairs && sum == expected);
+    assert(emden::pack(world, world.stores.position, world.stores.speed));
+    pairs = 0;
+    sum = 0;
+    emden::each(world, world.stores.position, world.stores.speed) { position, speed => pairs++; sum += position.x + speed.x; };
+    assert(pairs == expected_pairs && sum == expected);
+    pairs = 0;
+    emden::each(world, world.stores.speed, world.stores.position) { speed, position => pairs++; };
+    assert(pairs == expected_pairs);
+    // an entity in only one store: pack still keeps every lookup right
+    let extra = emden::spawn(world).entity;
+    assert(emden::insert(world, world.stores.speed, extra, Speed { 7 }) == emden::Status.Ok);
+    assert(!emden::pack(world, world.stores.position, world.stores.speed));
+    pairs = 0;
+    sum = 0;
+    emden::each(world, world.stores.position, world.stores.speed) { position, speed => pairs++; sum += position.x + speed.x; };
+    assert(pairs == expected_pairs && sum == expected);
+    var value = Speed { 0 };
+    assert(emden::read(world, world.stores.speed, extra, value) == emden::Status.Ok && value.x == 7);
+    assert(aligned_order != 0);
+}
+
 fn value_label(world: const emden::World<WalkSchema>&, entity: emden::Entity, expected: i32) {
     var label = Label { 0 };
     assert(emden::read(world, world.stores.label, entity, label) == emden::Status.Ok);
@@ -433,6 +489,7 @@ fn main() {
     exercise_spatial();
     exercise_bulk();
     exercise_each();
+    exercise_pack();
     exercise_model();
     print("Emden core, query, FIFO, spatial, bulk, and model checks passed");
 }
