@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run the Emden benchmark and its development-only references, interleaved, and print medians.
 
-    python3 bench/bench.py [--rounds 7] [--cpus 10-15] [--programs emden,entt,hecs,bevy]
+    python3 benchmarks/run.py [--rounds 7] [--cpus 10-15] [--programs emden,entt,hecs,bevy]
 
 References are built when their toolchain exists (a C++ compiler for EnTT, cargo for hecs and
 bevy_ecs) and skipped otherwise. Nothing here ships with the package. Every program prints
@@ -10,6 +10,8 @@ drift in machine load hits all of them alike, then reports the median per measur
 spread (min..max) across rounds.
 """
 import argparse
+import datetime
+import platform
 import json
 import os
 import resource
@@ -25,6 +27,29 @@ ENTT_TAG = "v4.0.0"
 ORDER = ["create_empty", "create_bundle3", "destroy3", "add_component", "remove_component",
          "iter1_read", "iter2_read", "iter3_read", "iter2_update", "each1_read", "each2_read", "each3_read",
          "each2_update", "random_read", "change_track"]
+
+
+REFERENCES = {"entt": f"{ENTT_TAG} (cloned at that tag)", "hecs": "0.11.2 (Cargo.lock)", "bevy_ecs": "0.20.1 (Cargo.lock)"}
+
+
+def capture(cmd):
+    try:
+        return subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True).stdout.strip()
+    except OSError:
+        return ""
+
+
+def machine():
+    try:
+        cpu = next(line.split(":", 1)[1].strip() for line in open("/proc/cpuinfo") if line.startswith("model name"))
+    except (OSError, StopIteration):
+        cpu = platform.processor()
+    return dict(cpu=cpu, logical_cpus=os.cpu_count(), os=platform.platform(), kernel=platform.release())
+
+
+def compilers():
+    return dict(goose=capture(["goose", "--version"]), cc=capture(["cc", "--version"]).splitlines()[:1],
+                cxx=capture(["c++", "--version"]).splitlines()[:1], rustc=capture(["rustc", "--version"]))
 
 
 def run(cmd, **kwargs):
@@ -48,7 +73,7 @@ def build_entt():
     exe = OUT / "entt-bench"
     run([cxx, "-std=c++20", "-O3", "-DNDEBUG", "-fno-sanitize=undefined",
          "-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_NONE", "-I", str(src / "src"),
-         "bench/reference/entt/bench.cpp", "-o", str(exe)])
+         "benchmarks/reference/entt/bench.cpp", "-o", str(exe)])
     return [str(exe)]
 
 
@@ -56,7 +81,7 @@ def build_rust(binary):
     if not shutil.which("cargo"):
         return None
     env = dict(os.environ, CARGO_TARGET_DIR=str(OUT / "rust-target"))
-    run(["cargo", "build", "--release", "--bin", binary], cwd=ROOT / "bench" / "reference" / "rust", env=env)
+    run(["cargo", "build", "--release", "--bin", binary], cwd=ROOT / "benchmarks" / "reference" / "rust", env=env)
     return [str(OUT / "rust-target" / "release" / binary)]
 
 
@@ -77,8 +102,10 @@ def main():
     parser.add_argument("--rounds", type=int, default=7)
     parser.add_argument("--cpus", default="")
     parser.add_argument("--programs", default="emden,entt,hecs,bevy")
-    parser.add_argument("--emden-source", default="bench/ecs.goose")
+    parser.add_argument("--emden-source", default="benchmarks/ecs.goose")
     parser.add_argument("--label", default="emden")
+    parser.add_argument("--record", action="store_true", help="write benchmarks/results/<date>-<version>.json")
+    parser.add_argument("--version", default="")
     args = parser.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
     wanted = args.programs.split(",")
@@ -109,6 +136,17 @@ def main():
     result = {name: {f"{b}@{n}": values for (b, n), values in data.items()} for name, data in samples.items()}
     result["bytes_per_entity"] = memory
     (OUT / "results.json").write_text(json.dumps(result, indent=1))
+    if args.record:
+        version = args.version or capture(["git", "describe", "--tags", "--abbrev=0"])
+        target = ROOT / "benchmarks" / "results" / f"{datetime.date.today().isoformat()}-{version}.json"
+        target.parent.mkdir(exist_ok=True)
+        medians = {name: {key: statistics.median(values) for key, values in data.items()} for name, data in result.items() if name != "bytes_per_entity"}
+        spreads = {name: {key: [min(values), max(values)] for key, values in data.items()} for name, data in result.items() if name != "bytes_per_entity"}
+        target.write_text(json.dumps(dict(
+            project="emden", version=args.version or None, commit=capture(["git", "rev-parse", "HEAD"]),
+            date=datetime.date.today().isoformat(), pinning=args.cpus or "none", rounds=args.rounds, machine=machine(),
+            compilers=compilers(), references=REFERENCES, unit="ns per entity", raw=result, medians=medians,
+            spread_min_max=spreads, bytes_per_entity=memory), indent=1))
     columns = list(programs)
     print("ns per entity (median [min-max] over %d interleaved rounds)\n" % args.rounds)
     for n in (10_000, 100_000, 1_000_000):

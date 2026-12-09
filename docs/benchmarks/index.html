@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="An entity component system library for Goose with typed component storage, queries, change tracking, deferred commands, a spatial index, and bulk operations.">
+  <meta name="theme-color" content="#101419">
+  <meta property="og:title" content="Benchmarks · Emden">
+  <meta property="og:description" content="An entity component system library for Goose with typed component storage, queries, change tracking, deferred commands, a spatial index, and bulk operations.">
+
+  <title>Benchmarks · Emden</title>
+  <link rel="canonical" href="https://nicodes.github.io/emden/benchmarks/">
+
+  <link rel="stylesheet" href="../assets/site.css">
+  <script src="../assets/site.js" defer></script>
+
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="masthead">
+    <div class="wrap masthead-inner">
+      <a class="brand" href="../" aria-label="Emden home"><span class="brand-icon" aria-hidden="true">E</span>Emden</a>
+      <nav class="navigation" aria-label="Main navigation"><a href="../start/">Quickstart</a><a href="../docs/">Docs</a><a href="../benchmarks/" aria-current="page">Benchmarks</a><a href="https://github.com/nicodes/emden">GitHub</a></nav>
+    </div>
+  </header>
+  <main id="main">
+<div class="docs-layout wrap">
+  <aside class="on-page">
+    <nav aria-label="On this page">
+      <a href="#benchmarks">Benchmarks</a>
+    </nav>
+  </aside>
+  <article class="article">
+    <h1 class="visually-hidden">Benchmarks</h1>
+<section>
+  <h2 id="benchmarks">Benchmarks</h2>
+  <p>Measured on 2026-12-09 with release <strong>v0.3.0</strong> (commit <code>812d03b</code>). Each row runs the same workload in Emden, EnTT v4.0.0, hecs and bevy_ecs; the median of 7 interleaved rounds is shown, in nanoseconds per entity.</p>
+  <h3 id="benchmark-method">Method</h3>
+  <ul>
+    <li><strong>Machine.</strong> AMD Ryzen AI 7 350 w/ Radeon 860M, 16 logical CPUs, Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.43. Every program was pinned with <code>taskset</code> to CPUs 10-12. The host is shared, so the tables show medians of interleaved runs, never single runs.</li>
+    <li><strong>Compilers.</strong> goose v2026.4 (runtime dce889723a23), which builds through <code>cc</code>: clang version 20.1.2 (https://github.com/ziglang/zig-bootstrap 7ef74e656cf8ddbd6bf891a8475892aa1afa6891). rustc 1.94.0 (4a4ef493e 2026-03-02). The Zig <code>cc</code> used here builds for the native CPU, so numbers on a plain system compiler can differ.</li>
+    <li><strong>References.</strong> entt v4.0.0 (cloned at that tag), hecs 0.11.2 (Cargo.lock), bevy_ecs 0.20.1 (Cargo.lock). They are development-only, pinned by lock file, tag or SHA-256, and never ship.</li>
+    <li><strong>Verdicts.</strong> The ratio is Gabble, Loon or Emden divided by the best reference for the same row (below 1 is faster). Ahead is under 0.90, parity is 0.90 to 1.10 and behind is over 1.10. Rows with large spread (sub-millisecond cases) are only good to about 10 percent.</li>
+  </ul>
+</section>
+<section>
+  <h3 id="benchmark-results">Results at 100,000 entities</h3>
+  <p>Rows named <code>each*</code> use Emden's linear <code>each</code> walks and have no counterpart in the other engines, so they are compared with the matching <code>iter*</code> row. The last column gives the same ratio at 1,000,000 entities. Emden is behind on: <code>destroy3</code>, <code>iter1_read</code>, <code>iter2_read</code>, <code>iter3_read</code>, <code>iter2_update</code>, <code>each2_read</code>, <code>each3_read</code>.</p>
+  <div class="table-scroll"><table><thead><tr><th scope="col">Benchmark</th><th scope="col">Emden ns</th><th scope="col">Others ns (fastest first)</th><th scope="col">Emden / best</th><th scope="col">Verdict</th><th scope="col">Ratio at 1M</th><th scope="col">Why</th></tr></thead><tbody><tr><td><code>create_empty</code></td><td>1.08</td><td>hecs 4.66, entt 5.39, bevy 11.42</td><td>0.23</td><td><strong>ahead</strong></td><td>0.20</td><td>A sparse-set world appends to an array and has no archetype table to find.</td></tr><tr><td><code>create_bundle3</code></td><td>15.44</td><td>hecs 20.00, bevy 26.57, entt 30.56</td><td>0.77</td><td><strong>ahead</strong></td><td>0.74</td><td>Three array appends. hecs must also move the entity into a table; EnTT is the closest design.</td></tr><tr><td><code>destroy3</code></td><td>13.08</td><td>hecs 9.33, entt 27.47, bevy 48.47</td><td>1.40</td><td><strong>behind</strong></td><td>1.47</td><td>Destroying swaps the last element of each of three sparse sets into the hole and fixes its index; hecs removes a single row from one archetype table. This is the largest remaining gap.</td></tr><tr><td><code>add_component</code></td><td>4.30</td><td>entt 7.92, hecs 19.90, bevy 26.80</td><td>0.54</td><td><strong>ahead</strong></td><td>0.55</td><td>One append to one set. Archetype engines (hecs, bevy_ecs) move the entity between tables.</td></tr><tr><td><code>remove_component</code></td><td>4.09</td><td>entt 7.77, hecs 13.32, bevy 41.03</td><td>0.53</td><td><strong>ahead</strong></td><td>0.55</td><td>One swap-remove from one set; archetype engines move rows.</td></tr><tr><td><code>iter1_read</code></td><td>0.91</td><td>hecs 0.63, bevy 0.64, entt 0.66</td><td>1.45</td><td><strong>behind</strong></td><td>1.82</td><td>The checked walk goes through the world handle API. The aligned <code>each</code> row below walks the same data about as fast as the others.</td></tr><tr><td><code>iter2_read</code></td><td>1.33</td><td>hecs 0.63, bevy 0.64, entt 3.72</td><td>2.11</td><td><strong>behind</strong></td><td>2.12</td><td>Emden's checked join walks the smaller set and probes the other store for every entity. hecs and bevy_ecs read two dense columns; the aligned <code>each</code> walk closes most of the gap.</td></tr><tr><td><code>iter3_read</code></td><td>2.01</td><td>hecs 0.64, bevy 0.66, entt 5.30</td><td>3.13</td><td><strong>behind</strong></td><td>3.10</td><td>As for two components, with one more probe per entity.</td></tr><tr><td><code>iter2_update</code></td><td>4.20</td><td>hecs 0.47, bevy 0.53, entt 3.55</td><td>8.88</td><td><strong>behind</strong></td><td>9.02</td><td>The checked join updates through two lookups per entity; archetype engines update two dense columns in place, and <code>each2_update</code> below is ahead of all of them.</td></tr><tr><td><code>each1_read</code></td><td>0.62</td><td>hecs 0.63, bevy 0.64, entt 0.66</td><td>0.99</td><td><strong>parity</strong></td><td>1.00</td><td>Aligned-prefix linear walk over one store; compared with the best <code>iter1_read</code> of the others.</td></tr><tr><td><code>each2_read</code></td><td>0.70</td><td>hecs 0.63, bevy 0.64, entt 3.72</td><td>1.11</td><td><strong>behind</strong></td><td>1.27</td><td>Linear walk over two stores that hold the same entities in the same order (after <code>pack</code>); compared with the best two-component walk of the others.</td></tr><tr><td><code>each3_read</code></td><td>0.76</td><td>hecs 0.64, bevy 0.66, entt 5.30</td><td>1.19</td><td><strong>behind</strong></td><td>1.39</td><td>As above for three stores.</td></tr><tr><td><code>each2_update</code></td><td>0.20</td><td>hecs 0.47, bevy 0.53, entt 3.55</td><td>0.43</td><td><strong>ahead</strong></td><td>0.84</td><td>Linear update of two aligned stores; compared with the best two-component update of the others.</td></tr><tr><td><code>random_read</code></td><td>3.12</td><td>entt 5.32, bevy 7.04, hecs 13.28</td><td>0.59</td><td><strong>ahead</strong></td><td>0.89</td><td>A sparse-to-dense lookup per handle; archetype engines look up the entity location first.</td></tr><tr><td><code>change_track</code></td><td>5.07</td><td>entt 7.49, bevy 15.30</td><td>0.68</td><td><strong>ahead</strong></td><td>0.22</td><td>Change flags kept with the set; hecs has no change tracking.</td></tr></tbody></table></div>
+  <h3 id="benchmark-memory">Memory</h3>
+  <p>Peak resident size per entity with three components, minus an empty process: emden 36.4 bytes, entt 35.4 bytes, hecs 20.0 bytes, bevy 76.9 bytes. Verdict: <strong>behind</strong>. Emden keeps an entity table, and for each component a sparse page table and a dense array of entities and values; hecs stores one row per entity with no sparse index, so it needs about half.</p>
+</section>
+<section>
+  <h3 id="benchmark-rerun">Run it yourself</h3>
+  <p><code>mise run bench</code> builds the Emden driver and the references (this needs Rust, a C or C++ compiler and, for Gabble, Python with <code>av</code> and <code>numpy</code>), runs them interleaved and prints medians and spread. Set <code>BENCH_CPUS</code> or pass <code>--cpus</code> to pin the programs. <code>python3 benchmarks/run.py --record --version vX.Y.Z</code> writes <code>benchmarks/results/&lt;date&gt;-vX.Y.Z.json</code> with the machine, kernel, compilers, reference versions, commit, pinning, raw runs, medians and spread. This page is generated from the newest file in that folder. Benchmarks are not part of <code>mise run test</code>.</p>
+</section>
+
+  </article>
+</div>
+  </main>
+</body>
+</html>
