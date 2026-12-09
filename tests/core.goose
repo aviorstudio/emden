@@ -356,6 +356,74 @@ fn exercise_model() {
     }
 }
 
+struct WalkSchema { position: emden::Store<Position>, speed: emden::Store<Speed>, label: emden::Store<Label> }
+
+fn exercise_each() {
+    var world = emden::world<WalkSchema>(10, 8) {
+        WalkSchema { emden::store<Position>(8, 8, 16), emden::store<Speed>(8, 3), emden::store<Label>(8, 8) }
+    };
+    var other = emden::world<WalkSchema>(20, 8) {
+        WalkSchema { emden::store<Position>(8, 8), emden::store<Speed>(8, 8), emden::store<Label>(8, 8) }
+    };
+    var all: emden::Entity[..8] = [];
+    for i: i32 in 6 {
+        let entity = emden::spawn(world).entity;
+        all.push(entity);
+        assert(emden::insert(world, world.stores.position, entity, Position { i * 10 }) == emden::Status.Ok);
+        if i % 2 == 0 { assert(emden::insert(world, world.stores.speed, entity, Speed { i + 1 }) == emden::Status.Ok); }
+        if i < 4 { assert(emden::insert(world, world.stores.label, entity, Label { i }) == emden::Status.Ok); }
+    }
+    // one store: every holder is visited once and writes land in the store
+    var visited = 0;
+    var total = 0;
+    emden::each(world, world.stores.label) { label => visited++; total += label.index; label.index += 100; };
+    assert(visited == 4 && total == 6);
+    value_label(world, all[3], 103);
+    // two stores: the shorter store drives, both orders give the same pairs
+    var pairs = 0;
+    var sum = 0;
+    emden::each(world, world.stores.position, world.stores.speed) { position, speed => pairs++; sum += position.x * 100 + speed.x; };
+    assert(pairs == 3 && sum == 1 + 2000 + 3 + 4000 + 5 + 0 + 0);
+    pairs = 0;
+    sum = 0;
+    emden::each(world, world.stores.speed, world.stores.position) { speed, position => pairs++; sum += position.x * 100 + speed.x; };
+    assert(pairs == 3 && sum == 1 + 2000 + 3 + 4000 + 5 + 0 + 0);
+    // three stores: only the entities that hold all of them
+    pairs = 0;
+    sum = 0;
+    emden::each(world, world.stores.position, world.stores.speed, world.stores.label) { position, speed, label => pairs++; sum += position.x + speed.x * 1000 + label.index; };
+    assert(pairs == 2);
+    assert(sum == (0 + 1000 + 100) + (20 + 3000 + 102));
+    var cursor = emden::changes(world.stores.position);
+    emden::each(world, world.stores.label, world.stores.position, world.stores.speed) { label, position, speed => position.x += 1; };
+    var read = Position { 0 };
+    assert(emden::read(world, world.stores.position, all[2], read) == emden::Status.Ok && read.x == 21);
+    assert(emden::read(world, world.stores.position, all[1], read) == emden::Status.Ok && read.x == 10);
+    // a block that writes counts as an update for stores that track changes
+    var seen = 0;
+    while true {
+        let record = emden::next_change(world.stores.position, cursor);
+        if record.status != emden::Status.Ok { break; }
+        if record.change.kind == emden::ChangeKind.Updated && (record.change.entity == all[0] || record.change.entity == all[2]) { seen++; }
+    }
+    assert(seen == 2);
+    // a store of another world visits nothing
+    visited = 0;
+    emden::each(world, other.stores.position) { position => visited++; };
+    emden::each(world, world.stores.position, other.stores.speed) { position, speed => visited++; };
+    assert(visited == 0);
+    // an empty store ends the walk at once
+    assert(emden::despawn_all(world, world.stores.speed) == 3);
+    emden::each(world, world.stores.position, world.stores.speed) { position, speed => visited++; };
+    assert(visited == 0);
+}
+
+fn value_label(world: const emden::World<WalkSchema>&, entity: emden::Entity, expected: i32) {
+    var label = Label { 0 };
+    assert(emden::read(world, world.stores.label, entity, label) == emden::Status.Ok);
+    assert(label.index == expected);
+}
+
 fn main() {
     exercise_identity();
     exercise_queries();
@@ -364,6 +432,7 @@ fn main() {
     exercise_queue();
     exercise_spatial();
     exercise_bulk();
+    exercise_each();
     exercise_model();
     print("Emden core, query, FIFO, spatial, bulk, and model checks passed");
 }

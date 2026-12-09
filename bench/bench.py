@@ -23,7 +23,8 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / ".artifacts" / "bench"
 ENTT_TAG = "v4.0.0"
 ORDER = ["create_empty", "create_bundle3", "destroy3", "add_component", "remove_component",
-         "iter1_read", "iter2_read", "iter3_read", "iter2_update", "random_read", "change_track"]
+         "iter1_read", "iter2_read", "iter3_read", "iter2_update", "each1_read", "each2_read", "each3_read",
+         "each2_update", "random_read", "change_track"]
 
 
 def run(cmd, **kwargs):

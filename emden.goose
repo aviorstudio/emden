@@ -6,3 +6,4 @@ import .src.commands;
 import .src.changes;
 import .src.spatial;
 import .src.bulk;
+import .src.each;

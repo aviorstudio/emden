@@ -76,6 +76,28 @@ fn walk2_update(world: emden::World<Columns>&) {
     }
 }
 
+fn each1(world: emden::World<Columns>&) -> f64 {
+    var sum: f64 = 0;
+    emden::each(world, world.stores.position) { p => sum += p.x; };
+    return sum;
+}
+
+fn each2(world: emden::World<Columns>&) -> f64 {
+    var sum: f64 = 0;
+    emden::each(world, world.stores.position, world.stores.velocity) { p, v => sum += p.x + v.x; };
+    return sum;
+}
+
+fn each3(world: emden::World<Columns>&) -> f64 {
+    var sum: f64 = 0;
+    emden::each(world, world.stores.position, world.stores.velocity, world.stores.mass) { p, v, m => sum += p.x + v.x + m.value; };
+    return sum;
+}
+
+fn each2_update(world: emden::World<Columns>&) {
+    emden::each(world, world.stores.position, world.stores.velocity) { p, v => p.x += v.x; p.y += v.y; };
+}
+
 fn walk_random(world: emden::World<Columns>&, entities: const emden::Entity[:]) -> f64 {
     var sum: f64 = 0;
     var p = Position { 0, 0 };
@@ -171,6 +193,22 @@ fn run(n: i64) {
     t0 = clock_ns();
     for rep in reps { walk2_update(world); }
     report("iter2_update", n, clock_ns() - t0, n * reps);
+
+    // the in-place walks: the same sums and the same update, without a checked lookup per component
+    for round in 2 {
+        t0 = clock_ns();
+        for rep in reps { sink += each1(world); }
+        if round == 1 { report("each1_read", n, clock_ns() - t0, n * reps); }
+        t0 = clock_ns();
+        for rep in reps { sink += each2(world); }
+        if round == 1 { report("each2_read", n, clock_ns() - t0, n * reps); }
+        t0 = clock_ns();
+        for rep in reps { sink += each3(world); }
+        if round == 1 { report("each3_read", n, clock_ns() - t0, n * reps); }
+    }
+    t0 = clock_ns();
+    for rep in reps { each2_update(world); }
+    report("each2_update", n, clock_ns() - t0, n * reps);
 
     // random access: read a position through a shuffled handle list
     var state: u64 = 88172645463325252;
