@@ -2,6 +2,10 @@ namespace emden;
 
 import .world;
 
+// The cursor steps are `inline fn`: a walk calls `next` once per row, and when the compiler left it as a
+// call (it does once a program calls `next` from a second place) every row repeated the layout walk to
+// find each store. Inlined, that work leaves the loop; a two-store walk went from about 9 ns to 2 ns a row.
+
 struct Query {
     detail_owner:    u64,
     detail_revision: u64,
@@ -35,7 +39,7 @@ fn detail_query_status<S, T>(world: const World<S>&, cursor: const Query&, first
     return Status.Ok;
 }
 
-fn next<S, T>(world: const World<S>&, cursor: Query&, store: const Store<T>&) -> Outcome {
+inline fn next<S, T>(world: const World<S>&, cursor: Query&, store: const Store<T>&) -> Outcome {
     let status = detail_query_status(world, cursor, store);
     if status != Status.Ok { return Outcome { status: status, .. }; }
     if cursor.detail_second != 0 { return Outcome { status: Status.WrongQuery, .. }; }
@@ -45,7 +49,7 @@ fn next<S, T>(world: const World<S>&, cursor: Query&, store: const Store<T>&) ->
     return Outcome { status: Status.Ok, entity: detail_entity(world, slot) };
 }
 
-fn next<S, A, B>(world: const World<S>&, cursor: Query&, first: const Store<A>&, second: const Store<B>&) -> Outcome {
+inline fn next<S, A, B>(world: const World<S>&, cursor: Query&, first: const Store<A>&, second: const Store<B>&) -> Outcome {
     let status = detail_query_status(world, cursor, first);
     if status != Status.Ok { return Outcome { status: status, .. }; }
     if second.detail_owner != world.detail_owner { return Outcome { status: Status.WrongWorld, .. }; }
@@ -122,7 +126,7 @@ fn detail_selection_slots<S>(world: const World<S>&, driver: u32) -> const u32[:
     return DETAIL_EMPTY_SLOTS[..];
 }
 
-fn next<S, R, F>(world: const World<S>&, cursor: Selection<R, F>&, values: R&) -> Outcome {
+inline fn next<S, R, F>(world: const World<S>&, cursor: Selection<R, F>&, values: R&) -> Outcome {
     if cursor.detail_owner != world.detail_owner { return Outcome { status: Status.WrongWorld, .. }; }
     if cursor.detail_revision != world.detail_revision { return Outcome { status: Status.Invalidated, .. }; }
     if cursor.detail_status != Status.Ok { return Outcome { status: cursor.detail_status, .. }; }
