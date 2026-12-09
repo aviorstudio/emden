@@ -1,4 +1,4 @@
-import emden from "nicodes/emden@v0.2.0";
+import emden from "nicodes/emden@v0.3.0";
 
 struct Position { x: i32 }
 struct Velocity { x: i32 }

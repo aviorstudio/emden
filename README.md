@@ -1,4 +1,4 @@
-<!-- Generated from private documentation source. Do not edit directly. Source SHA256: 0d58217fdfa8ca88845fb10e204cad3cd3511900d3049793746b959609477d25 -->
+<!-- Generated from private documentation source. Do not edit directly. Source SHA256: bb91df9ecac31c7f119cd202478167fdcb688ce45bf05b8776c69e3676f5c268 -->
 
 # Emden
 
@@ -6,10 +6,10 @@ Emden is an entity component system written entirely in Goose. The caller owns e
 
 ## Use Emden
 
-Install [Goose v2026.4](https://github.com/aardappel/goose/releases/tag/v2026.4). Import [Emden v0.2.0](https://github.com/nicodes/emden/releases/tag/v0.2.0) in the entry file of your application.
+Install [Goose v2026.4](https://github.com/aardappel/goose/releases/tag/v2026.4). Import [Emden v0.3.0](https://github.com/nicodes/emden/releases/tag/v0.3.0) in the entry file of your application.
 
 ```goose
-import emden from "nicodes/emden@v0.2.0";
+import emden from "nicodes/emden@v0.3.0";
 ```
 
 Define a schema with one typed store per component. Construct the world with a nonzero owner ID and an entity capacity. See [the movement example](examples/movement.goose) for spawning a bundle, joining two stores, and updating a component.
@@ -73,6 +73,6 @@ mise run setup
 mise run check
 ```
 
-`mise run build` type-checks the package and examples. `mise run test` exercises storage, queries, FIFO commands, a randomized reference model, the replay fixture, and a separate offline consumer. Run `mise run bench` to compare Emden with EnTT, hecs and bevy_ecs (set `BENCH_CPUS` to pin cores), or `mise run bench:example` for the direct-loop, checked-join, and churn baseline. For the optional host, use `GODOT_GOOSE_DIR` and `GODOT_EXECUTABLE` with `mise run build:godot`, then `mise run test:godot` to compare the native and headless replays.
+`mise run build` type-checks the package and examples. `mise run test` exercises storage, queries, FIFO commands, a randomized reference model, the replay fixture, and a separate offline consumer. Run `mise run bench` to compare Emden with EnTT, hecs and bevy_ecs (set `BENCH_CPUS` to pin cores); the harness lives in `benchmarks/`, with the results of each release in `benchmarks/results/` and the comparison on the [Benchmarks](https://nicodes.github.io/emden/benchmarks/) page, or `mise run bench:example` for the direct-loop, checked-join, and churn baseline. For the optional host, use `GODOT_GOOSE_DIR` and `GODOT_EXECUTABLE` with `mise run build:godot`, then `mise run test:godot` to compare the native and headless replays.
 
 The project is available under the [MIT License](LICENSE).
