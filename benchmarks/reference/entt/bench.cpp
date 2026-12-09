@@ -1,4 +1,4 @@
-// EnTT reference for bench/ecs.goose. Development-only: nothing here ships with Emden.
+// EnTT reference for benchmarks/ecs.goose. Development-only: nothing here ships with Emden.
 // Same workloads and output format as the Goose, hecs and bevy_ecs programs.
 #include <entt/entt.hpp>
 

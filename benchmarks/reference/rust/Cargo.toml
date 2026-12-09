@@ -1,4 +1,4 @@
-# Development-only references for bench/ecs.goose: hecs and bevy_ecs run the same workloads.
+# Development-only references for benchmarks/ecs.goose: hecs and bevy_ecs run the same workloads.
 [package]
 name = "emden-bench-reference"
 version = "0.0.0"

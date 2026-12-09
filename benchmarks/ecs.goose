@@ -1,5 +1,5 @@
 // Emden benchmark. Prints one `R <bench> <entities> <ns per entity>` line per measurement, the shared
-// format of the EnTT, hecs and bevy_ecs reference programs in bench/reference. Run through
+// format of the EnTT, hecs and bevy_ecs reference programs in benchmarks/reference. Run through
 // `mise run bench`, which pins processes to cores and takes medians.
 import emden from "..";
 import os;
@@ -261,7 +261,7 @@ fn run(n: i64) {
 fn main() {
     let argv = args();
     if argv.len > 1 && argv[1] == "mem" {
-        // bench/bench.py reads the peak resident size of this mode and subtracts the `mem0` baseline
+        // benchmarks/run.py reads the peak resident size of this mode and subtracts the `mem0` baseline
         let n = 1000000;
         var world = make_world(n, 0);
         var last: u32 = 0;
